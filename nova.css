@@ -68,3 +68,13 @@ tr.clickable { cursor: pointer; }
 .toast.error { background: hsl(var(--destructive)); color: #fff; }
 
 .solve { display: grid; gap: 8px; }
+
+.thread { display: grid; gap: 6px; max-width: 860px; }
+.msg { padding: 8px 10px; border-radius: var(--radius); background: hsl(var(--card)); border: 1px solid hsl(var(--border)); }
+.msg.blue { border-color: hsl(var(--blue) / .45); background: hsl(var(--blue-bg) / .5); }
+.msg.red { border-color: hsl(var(--red) / .45); background: hsl(var(--red-bg) / .6); }
+.msg.amber { border-color: hsl(var(--amber) / .45); background: hsl(var(--amber-bg) / .6); }
+.msg.sys { padding: 2px 10px; border: 0; background: transparent; }
+.last-msg { color: hsl(var(--foreground)); }
+.last-msg svg { vertical-align: -1px; color: hsl(var(--muted-foreground)); }
+tr.escalated > td:first-child { box-shadow: inset 3px 0 0 hsl(var(--red)); }

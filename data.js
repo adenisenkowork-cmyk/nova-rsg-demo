@@ -173,29 +173,36 @@
     else if ((g === 'complex' || g === 'card' || g === 'fail') && k === 1) Object.assign(l, { flow: 'queue', flowHours: Math.max(1, Math.round(l.laneHours / 4)) });
   }));
 
-  // Уже существующие обращения (чтобы реестр РСГ не был пустым)
+  // Уже существующие обращения (версия 3: переписка + эскалация к РОП). Время — в часах назад от открытия страницы.
   const SEED_APPEALS = {};
-  const unm = QUOTES.filter((q) => q.id !== 'q-scn').flatMap((q) => q.lines.filter((l) => !l.matched && !l.flow).map((l) => ({ q, l })));
-  const plan = ['waiting', 'waiting', 'waiting', 'waiting', 'waiting', 'taken', 'taken', 'proposed', 'returned', 'picked', 'handed', 'refused'];
-  plan.forEach((st, i) => {
-    const { q, l } = unm[i * 3 + 1];
-    const rsg = USERS.find((u) => u.role === 'estimator_lead' && u.responsibleFor.includes(l.categoryId)) || USERS.find((u) => u.id === 'rsg1');
-    const created = int(2, 70);
-    const a = {
-      itemId: l.id, quoteId: q.id, status: st,
-      need: pick(['pick', 'check', 'analog', 'decide']),
-      comment: pick(['Клиент ждёт до пятницы, позиция ключевая.', 'Синонима нет, у поставщика артикул другой.', 'Нужен аналог, оригинал снят с производства.', '']),
-      createdHoursAgo: created, by: q.mkId, history: [{ hoursAgo: created, text: 'МК обратился к РСГ' }],
-    };
-    if (st !== 'waiting') { a.rsgId = rsg.id; a.history.push({ hoursAgo: created - 1, text: `${rsg.name} взял в работу` }); }
-    const prod = pick(CATALOG.filter((x) => x.categoryId === l.categoryId));
-    if (st === 'proposed') { a.answer = { product: prod, text: 'Точного нет, предлагаю этот аналог — по размерам совпадает.' }; a.history.push({ hoursAgo: 1, text: 'РСГ предложил замену' }); }
-    if (st === 'picked') { a.answer = { product: prod, text: '' }; a.history.push({ hoursAgo: 1, text: 'РСГ подобрал товар в счёт' }); }
-    if (st === 'returned') { a.answer = { text: 'Уточните у клиента давление и материал уплотнения — от этого зависит модель.' }; a.history.push({ hoursAgo: 1, text: 'РСГ вернул МК с указанием' }); }
-    if (st === 'handed') { a.answer = { text: 'Передано сметчику группы — стандартная позиция, синоним заведён.' }; a.history.push({ hoursAgo: 1, text: 'РСГ передал сметчику' }); }
-    if (st === 'refused') { a.answer = { text: 'Не предложим: снят с производства, аналога у поставщиков нет.' }; a.history.push({ hoursAgo: 1, text: 'РСГ: «Не предложим»' }); }
+  const T = (h) => Date.now() - h * 3600000;
+  const rsgFor = (catId) => USERS.find((u) => u.role === 'estimator_lead' && u.responsibleFor.includes(catId)) || USERS.find((u) => u.id === 'rsg1');
+  const ropFor = (mkId) => USERS.find((u) => u.role === 'sales_head' && u.dept === USERS.find((x) => x.id === mkId).dept);
+  const pool = QUOTES.filter((q) => q.id !== 'q-scn');
+  const unm = pool.flatMap((q) => q.lines.filter((l) => !l.matched && !l.flow).map((l) => ({ q, l })));
+  const mat = pool.flatMap((q) => q.lines.filter((l) => l.matched).map((l) => ({ q, l })));
+  const ASK = ['Клиент ждёт до пятницы, позиция ключевая. Подберите, пожалуйста.', 'Синонима нет, у поставщика артикул другой — что ставим?', 'Нужен аналог, оригинал снят с производства.', 'Клиент сомневается в подборе — проверьте, подходит ли.'];
+  function seedAppeal(x, status, h, ask) {
+    const { q, l } = x, rsg = rsgFor(l.categoryId), a = { itemId: l.id, quoteId: q.id, status, createdAt: T(h), updatedAt: T(Math.max(0.5, h - 2)), by: q.mkId, thread: [{ by: q.mkId, role: 'communicator', kind: 'comment', text: ask, at: T(h) }], rev: 1 };
+    if (status !== 'waiting') { a.rsgId = rsg.id; a.takenAt = T(h - 1); a.thread.push({ by: rsg.id, role: 'estimator_lead', kind: 'system', text: 'взял в работу', at: T(h - 1) }); }
+    if (['answered', 'escalated', 'closed'].includes(status)) {
+      const prod = pick(CATALOG.filter((c) => c.categoryId === l.categoryId));
+      a.answeredAt = T(h - 2);
+      a.thread.push({ by: rsg.id, role: 'estimator_lead', kind: 'answer', text: 'Точного нет, предлагаю этот аналог — по размерам и давлению совпадает.', product: { name: prod.name, sku: prod.sku, price: prod.price, term: prod.term, stock: prod.stock }, at: T(h - 2) });
+    }
+    if (status === 'escalated') {
+      const rop = ropFor(q.mkId);
+      a.escalatedAt = T(h - 3); a.escalatedBy = q.mkId; a.ropId = rop.id;
+      a.thread.push({ by: q.mkId, role: 'communicator', kind: 'escalation', text: 'Аналог клиенту не подходит, нужен оригинал — РСГ третий день не отвечает на уточнение.', at: T(h - 3) });
+    }
+    if (status === 'closed') { a.closedAt = T(h - 3); a.closedBy = q.mkId; a.thread.push({ by: q.mkId, role: 'communicator', kind: 'system', text: 'вопрос решён', at: T(h - 3) }); }
     SEED_APPEALS[l.id] = a;
-  });
+  }
+  [['waiting', 30], ['waiting', 52], ['waiting', 8], ['waiting', 75], ['taken', 20], ['taken', 44], ['answered', 26], ['answered', 60], ['escalated', 96], ['escalated', 70], ['closed', 120]]
+    .forEach(([st, h], i) => seedAppeal(unm[i * 3 + 1], st, h, ASK[i % ASK.length]));
+  // Обращения и по уже подобранным строкам — «проверить подбор»
+  seedAppeal(mat[5], 'waiting', 12, 'Клиент спрашивает, точно ли это исполнение подходит под его давление. Проверьте подбор.');
+  seedAppeal(mat[17], 'answered', 34, 'ИИван поставил аналог — клиент просит оригинальный бренд. Есть у нас?');
 
   // Оплаченные счета: всё подобрано, но у поставщика пропал товар (сигнал снабжения)
   const SEED_MARKS = {};
@@ -222,8 +229,8 @@
     ['c5', 'Клапан обратный 16ч10п Ду65', 10, 'шт'],
     ['c1', 'Отвод 90° 89х3,5 ст.20', 120, 'шт'],
   ], [0], 7, 'snab1', 'cabinet', 'В кабинете поставщика позиция недоступна к заказу.');
-  // По одному из них МК уже обратился
-  SEED_APPEALS[p2.lines[0].id] = { itemId: p2.lines[0].id, quoteId: p2.id, kind: 'supply', status: 'waiting', need: 'analog', comment: 'Счёт оплачен, клиент ждёт отгрузку. Поставщик снял модель с производства.', createdHoursAgo: 26, by: 'mk4', history: [{ hoursAgo: 26, text: 'МК обратился к РСГ: нет у поставщика' }] };
+  // Оплаченный счёт: поставщик не может отгрузить — коммуникатор обратился к РСГ (та же кнопка, любая строка)
+  seedAppeal({ q: p2, l: p2.lines[0] }, 'waiting', 26, 'Счёт оплачен, клиент ждёт отгрузку, а поставщик снял модель с производства. Нужна замена.');
 
   // Заявка-основание счёта — как в Nova (QuoteSourceRequestPanel): канал, от, получено, тема, текст, вложения
   const NAMES = ['Петренко Игорь', 'Смирнова Ольга', 'Ахметов Марат', 'Кузнецов Дмитрий', 'Волкова Ирина', 'Зайцев Олег'];

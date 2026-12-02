@@ -11,7 +11,7 @@
 </head>
 <body>
 <main>
-  <div class="small" style="margin-bottom:6px"><a href="registry.html">← Счета с неподобранными позициями</a></div>
+  <div class="small" style="margin-bottom:6px"><a href="rsg.html">← Реестр РСГ</a></div>
   <div class="page-header">
     <div>
       <h1 id="title"></h1>
@@ -20,12 +20,12 @@
     <div id="totals" style="text-align:right"></div>
   </div>
   <div id="notice"></div>
-  <details class="card" id="reqWrap" style="margin-bottom:12px"><summary class="card-pad small" style="cursor:pointer"><b>Заявка-основание счёта</b> <span class="muted" id="reqSum"></span></summary><div style="padding:0 12px 12px" id="reqPanel"></div></details>
+  <details class="card" style="margin-bottom:12px"><summary class="card-pad small" style="cursor:pointer"><b>Заявка-основание счёта</b> <span class="muted" id="reqSum"></span></summary><div style="padding:0 12px 12px" id="reqPanel"></div></details>
   <div class="table-wrap">
     <table>
       <thead><tr>
         <th style="width:36px">№</th>
-        <th data-src="как в Nova: статус внутри «Товар»">Товар</th>
+        <th>Товар</th>
         <th class="num">Кол-во</th>
         <th class="num">Доступно</th>
         <th class="num">Цена</th>
@@ -47,72 +47,56 @@
   const q = A.quote(A.urlGet('id')) || A.quote('q-scn');
   document.title = `Счёт ${q.number}`;
   const mk = A.userById(q.mkId);
-  // Открытые строки: ?open=<id>[,<id>] (старое ?solve= — тоже)
-  const open = new Set([A.urlGet('open'), A.urlGet('solve')].join(',').split(',').filter(Boolean));
-  const syncUrl = () => A.urlSet({ id: q.id, open: [...open].join(','), solve: '' });
+  const open = new Set(A.urlGet('open').split(',').filter(Boolean));
+  const syncUrl = () => A.urlSet({ id: q.id, open: [...open].join(',') });
 
   function header() {
     document.getElementById('title').textContent = `Счёт ${q.number}`;
     document.getElementById('meta').innerHTML = `от ${A.fmtDay(q.createdHoursAgo)} · ${A.vipBadge(q)} ${A.esc(q.client)} · ИНН ${A.esc(q.inn)} · Коммуникатор: ${A.esc(mk.name)} · ${A.quoteStatusBadge(q)}`;
-    const r = A.readiness(q), un = A.unmatchedLines(q).length, out = q.lines.filter((l) => A.lineState(l).supplierOut).length;
-    const byRsg = {};
-    q.lines.forEach((l) => { const a = A.appeal(l.id); if (a && a.rsgId && A.decisionText(a)) (byRsg[a.rsgId] = byRsg[a.rsgId] || []).push(l.n); });
-    const rsgLine = Object.entries(byRsg).map(([id, ns]) => `${A.esc(A.shortName(A.userById(id).name))} — поз. ${ns.join(', ')}`).join('; ');
+    const r = A.readiness(q), un = A.unmatchedLines(q).length;
+    const opened = q.lines.filter((l) => A.openAppeal(l.id)).length, esc = q.lines.filter((l) => { const a = A.appeal(l.id); return a && a.status === 'escalated'; }).length;
     document.getElementById('totals').innerHTML = `<div style="font-size:20px;font-weight:700">${A.money(A.quoteAmount(q))}</div>
-      <div class="small muted"><span class="bar"><i style="width:${r}%"></i></span>прогресс ${r}% · не подобрано ${un} из ${q.lines.length}${out ? ` · нет у поставщика: ${out}` : ''}</div>
-      ${rsgLine ? `<div class="small" style="margin-top:4px">Решения РСГ: <b>${rsgLine}</b></div>` : ''}`;
+      <div class="small muted"><span class="bar"><i style="width:${r}%"></i></span>прогресс ${r}% · не подобрано ${un} из ${q.lines.length}</div>
+      ${opened ? `<div class="small" style="margin-top:4px">Обращений к РСГ: <b>${opened}</b>${esc ? ` · эскалировано РОП: <b style="color:hsl(var(--red))">${esc}</b>` : ''}</div>` : ''}`;
     const notice = {
-      estimator_lead: 'Счета с неподобранными позициями видят все РСГ. Откройте строку (стрелка справа) — «Взять и решить», обращения коммуникатора ждать не нужно.',
-      estimator_head: 'Вы — РСО: можете решить любую позицию и забрать себе позицию другого РСГ.',
-      sales_head: `Вы — РОП: согласуете изменения после оплаты по счетам своего отдела${q.status === 'paid' ? '. Позиция на согласовании — со стрелкой справа' : ''}.`,
-      procurement: q.status === 'paid' ? 'Снабжение: если поставщик не может поставить товар, откройте строку (стрелка справа) — «Нет у поставщика».' : 'Снабжение работает с оплаченными счетами.',
-    }[u.role] || (q.mkId === u.id ? '' : `Вы смотрите как ${A.esc(u.name)}. Действовать по позициям может коммуникатор счёта — ${A.esc(mk.name)}.`);
-    document.getElementById('notice').innerHTML = notice ? `<div class="note ${A.isRsg(u) ? 'blue' : ''} small" style="margin-bottom:12px">${notice}</div>` : '';
+      estimator_lead: 'Вы — РСГ. Обращения по этому счёту — в строках (стрелка справа): «Взять в работу», затем ответ коммуникатору.',
+      estimator_head: 'Вы — РСО: можете ответить на любое обращение и забрать себе обращение другого РСГ.',
+      sales_head: 'Вы — РОП: по эскалированным обращениям своего отдела пишете комментарий, возвращаете РСГ с указанием или закрываете эскалацию.',
+    }[u.role] || (q.mkId === u.id ? 'По любой строке счёта можно обратиться к РСГ — стрелка справа в строке.' : `Вы смотрите как ${A.esc(u.name)}. Обращаться к РСГ по строкам может коммуникатор счёта — ${A.esc(mk.name)}.`);
+    document.getElementById('notice').innerHTML = `<div class="note ${A.isRsg(u) || u.role === 'sales_head' ? 'blue' : ''} small" style="margin-bottom:12px">${notice}</div>`;
     document.getElementById('reqSum').textContent = `· ${q.request.from} · ${A.fmtDate(q.request.receivedHoursAgo)}${q.request.attachments.length ? ` · вложений: ${q.request.attachments.length}` : ''}`;
     document.getElementById('reqPanel').innerHTML = A.requestBlock(q, null, { open: true });
   }
 
-  // Статус позиции — над названием, как QuotePositionWorkStatus в Nova
-  function statusChips(l, st, a) {
-    const c = [], flow = A.lineFlow(l);
+  function chips(l, st, a) {
+    const c = [];
     if (st.matched) {
       if (st.by === 'ai') c.push(`<span class="badge ai">${A.ICON.bot}Подобрал ИИван</span>`);
       if (st.by === 'estimator') c.push(A.badge('Подобрал сметчик', 'outline'));
-      if (st.by === 'rsg') c.push(A.badge(st.replacedFrom ? 'Замена от РСГ' : 'Подобрал РСГ', 'green'));
-      if (st.by === 'ai_resend') c.push(`<span class="badge ai">${A.ICON.bot}Подобрал ИИван после уточнения</span>`);
-      if (st.supplierOut) c.push(A.badge('Нет у поставщика', 'red'));
-    } else if (st.refused) c.push(A.badge('Не предлагаем', 'red'));
-    else if (st.resending) c.push(A.badge('ИИван подбирает заново…', 'blue'));
-    else if (flow.blocked) c.push(`<span class="badge b-${flow.color}" title="${A.esc(flow.hint)}" data-src="${flow.src}">${flow.label} · с ${A.fmtShort(l.flowHours)}</span>`);
-    else if (a && ['waiting', 'taken'].includes(a.status)) c.push(A.badge('На контроле РСГ', 'blue'));
-    else c.push(A.badge('ИИван не подобрал', 'amber'));
-    if (a && ['proposed', 'on_approval', 'approved', 'returned', 'handed', 'resent'].includes(a.status)) c.push(A.appealBadge(a));
+      if (st.by === 'rsg') c.push(A.badge('По ответу РСГ', 'green'));
+    } else c.push(A.badge('ИИван не подобрал', 'amber'));
+    if (a) c.push(A.statusBadge(a));
     return `<div class="pos-status">${c.join('')}</div>`;
   }
 
   function render() {
     header();
     document.getElementById('lines').innerHTML = q.lines.map((l) => {
-      const st = A.lineState(l), a = st.appeal, p = st.matched ? st.product : null, flow = A.lineFlow(l);
-      const ab = A.actionButtons(u, q, l);
-      const isOwner = u.role === 'communicator' && q.mkId === u.id;
-      const novaExisting = isOwner && !st.matched && !st.refused && !st.resending;
-      const hasX = ab.allowed.length || ab.blocked.length || novaExisting;
-      const attn = ab.allowed.some((k) => k !== 'unmark_out');
-      const isOpen = open.has(l.id);
+      const st = A.lineState(l), a = st.appeal, p = st.matched ? st.product : null;
+      const ab = A.actionButtons(u, q, l), isOpen = open.has(l.id);
+      const hasX = ab.allowed.length || ab.blocked.length || !!a;
+      const attn = ab.allowed.some((k) => !['appeal', 'comment'].includes(k)) || (ab.allowed.includes('appeal') && !st.matched);
+      const last = a && a.thread && [...a.thread].reverse().find((t) => t.kind !== 'system');
       const blocks = [
-        !st.matched && !st.refused && !st.resending ? `<div class="small">${A.reasonBadge(l.reason)} ${A.esc(D.REASONS[l.reason].label)}${flow.blocked ? '' : ` <span class="muted" data-src="схема: communicator_lane_first_at">· у коммуникатора с ${A.fmtShort(l.laneHours)}</span>`}</div>` : '',
-        !st.matched && l.aiVariant && !st.resending ? `<div class="small muted" data-src="схема: sales_ai_estimator_decisions.variants">Вариант ИИвана: ${A.esc(l.aiVariant.name)} · уверенность ${Math.round(l.aiVariant.confidence * 100)}%</div>` : '',
-        st.replacedFrom ? `<div class="small muted">Было: <s>${A.esc(st.replacedFrom.name)}</s> — нет у поставщика</div>` : '',
+        !st.matched ? `<div class="small">${A.esc(D.REASONS[l.reason].label)}</div>` : '',
+        !st.matched && l.aiVariant ? `<div class="small muted">Вариант ИИвана: ${A.esc(l.aiVariant.name)} · уверенность ${Math.round(l.aiVariant.confidence * 100)}%</div>` : '',
+        st.was ? `<div class="small muted">Было: <s>${A.esc(st.was.name)}</s></div>` : '',
         A.holderLine(a) ? `<div>${A.holderLine(a)}</div>` : '',
-        A.rsgDecision(a),
-        st.mark && !st.replacedFrom ? A.markNote(st.mark) : '',
-        st.resend ? A.resendNote(st.resend) : '',
-        a && a.status === 'waiting' && a.source === 'mk' ? `<div class="small muted">Обращение: ${A.esc(A.NEED[a.need])}${a.comment ? ` — «${A.esc(a.comment)}»` : ''} · ${A.fmtShort(A.hoursSince(a))}</div>` : '',
+        last && !isOpen ? `<div class="small last-msg">${A.ICON.chat} <b>${A.esc(A.shortName(A.userById(last.by).name))}</b> (${A.ROLE_SHORT[last.role]}): ${A.esc(last.text.length > 110 ? last.text.slice(0, 110) + '…' : last.text)} <span class="muted">· ${A.fmtShort(A.hoursOfTs(last.at))}${a.thread.length > 1 ? ` · всего ${a.thread.filter((t) => t.kind !== 'system').length}` : ''}</span></div>` : '',
       ].filter(Boolean).join('');
-      const row = `<tr id="${l.id}" class="${(!st.matched && !st.refused) || st.supplierOut ? 'unmatched' : ''}">
+      const row = `<tr id="${l.id}" class="${!st.matched ? 'unmatched' : ''} ${a && a.status === 'escalated' ? 'escalated' : ''}">
         <td>${l.n}</td>
-        <td>${statusChips(l, st, a)}
+        <td>${chips(l, st, a)}
           <div class="pos-name">${A.esc(p ? p.name : l.raw)}</div>
           <div class="small muted">${p ? `${A.esc(p.sku)} · Запрос: ${A.esc(l.raw)}` : 'Запрос клиента'} · ${A.esc(A.cat(l.categoryId).name)}</div>
           <div class="pos-blocks">${blocks}</div></td>
@@ -124,23 +108,16 @@
         <td>${hasX ? `<button class="chev ${isOpen ? 'open' : ''} ${attn ? 'attn' : ''}" data-exp="${l.id}" title="Изменить" aria-label="Изменить" aria-expanded="${isOpen}">${A.ICON.chevron}</button>` : ''}</td>
       </tr>`;
       if (!isOpen || !hasX) return row;
-      const sections = [];
-      if (ab.html) sections.push(`<div class="x-sec"><h4>Действия</h4><div class="actions">${ab.html}</div>${ab.hints}</div>`);
-      if (ab.allowed.includes('solve')) sections.push(`<div class="x-sec"><h4>Решение РСГ</h4>${A.solvePanel(q, l)}</div>`);
-      if (novaExisting) sections.push(`<div class="x-sec nova-existing"><h4>Уже есть в Nova — без изменений</h4><div class="actions">
-        <button class="btn sm" disabled title="ManualPickPanel">Подобрать товар самому</button><button class="btn sm" disabled title="NotOursDialog">Не наше</button>
-        <button class="btn sm" disabled title="NotMyCategoryDialog — передаёт позицию РСГ по категории">Не моя категория</button><button class="btn sm" disabled title="PositionStopControl">Остановить подбор</button></div>
-        <div class="small muted" style="margin-top:4px">«Обратиться к РСГ» — просьба помочь с подбором, позиция остаётся вашей. «Не моя категория» — позиция уходит из вашей работы.</div></div>`);
-      if (!sections.length) sections.push('<div class="small muted">Действий по этой позиции у вас нет.</div>');
-      return row + `<tr class="x-row" id="${l.id}-x"><td></td><td colspan="7">${sections.join('')}</td></tr>`;
+      const sec = [];
+      if (a) sec.push(`<div class="x-sec"><h4>Переписка с РСГ</h4>${A.threadHtml(a)}</div>`);
+      if (ab.html) sec.push(`<div class="x-sec"><h4>Действия</h4><div class="actions">${ab.html}</div>${ab.hints}</div>`);
+      if (ab.allowed.includes('answer')) sec.push(`<div class="x-sec"><h4>Ответ РСГ</h4>${A.answerPanel(q, l)}</div>`);
+      if (!ab.html && !ab.allowed.includes('answer')) sec.push('<div class="small muted">Действий по этой позиции у вас нет.</div>');
+      return row + `<tr class="x-row" id="${l.id}-x"><td></td><td colspan="7">${sec.join('')}</td></tr>`;
     }).join('');
     document.querySelectorAll('[data-exp]').forEach((b) => b.onclick = () => { const id = b.dataset.exp; open.has(id) ? open.delete(id) : open.add(id); syncUrl(); render(); });
-    document.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => A.runAction(b.dataset.act, b.dataset.id, (res) => {
-      if (res) A.toast(res);
-      if (res && res.ok && (b.dataset.act === 'take' || b.dataset.act === 'grab')) { open.add(b.dataset.id); syncUrl(); }
-      render();
-    }));
-    q.lines.forEach((l) => { if (open.has(l.id)) A.bindSolve(document, l.id, (res) => { if (res) A.toast(res); render(); }); });
+    document.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => A.runAction(b.dataset.act, b.dataset.id, (res) => { if (res) A.toast(res); render(); }));
+    q.lines.forEach((l) => { if (open.has(l.id)) A.bindAnswer(document, l.id, (res) => { if (res) A.toast(res); render(); }); });
   }
   render();
   const h = location.hash.slice(1);
