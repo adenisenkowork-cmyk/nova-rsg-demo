@@ -18,6 +18,7 @@
     <div id="totals" style="text-align:right"></div>
   </div>
   <div id="notice"></div>
+  <div id="reqPanel" style="margin-bottom:12px"></div>
   <div class="table-wrap">
     <table>
       <thead><tr>
@@ -107,6 +108,7 @@
     document.getElementById('totals').innerHTML = `<div style="font-size:20px;font-weight:700">${A.money(A.quoteAmount(q))}</div>
       <div class="small muted"><span class="bar"><i style="width:${r}%"></i></span>готовность ${r}% · не подобрано ${un} из ${q.lines.length}</div>
       ${rsgLine ? `<div class="small" style="margin-top:4px" data-src="новое">Решения РСГ: <b>${rsgLine}</b></div>` : ''}`;
+    document.getElementById('reqPanel').innerHTML = A.requestBlock(q, null);
     const n = document.getElementById('notice');
     if (!A.canAppeal(u, q)) {
       n.innerHTML = A.canAct(u)
@@ -273,6 +275,7 @@
           <div id="sCands"></div>
         </div>
         <div>
+          <div style="margin-bottom:8px">${A.requestBlock(q, l, { open: true, compact: true })}</div>
           ${a && a.status === 'waiting' ? `<div class="note blue small" style="margin-bottom:8px"><b>Обращение МК:</b> ${A.esc(A.NEED[a.need])}${a.comment ? ` — «${A.esc(a.comment)}»` : ''}</div>` : `<div class="note small" style="margin-bottom:8px">МК не обращался — решение по вашей инициативе. МК получит уведомление.</div>`}
           ${v ? `<div class="small muted" style="margin-bottom:8px">Вариант ИИвана: ${A.esc(v.name)} · ${Math.round(v.confidence * 100)}%</div>` : ''}
           <div class="small muted" style="margin-bottom:4px">Комментарий для МК</div>

@@ -118,6 +118,11 @@ textarea.input { height: auto; min-height: 72px; padding: 8px 10px; width: 100%;
 tr.solve-row > td { background: hsl(var(--blue-bg) / .45); padding: 12px 14px; }
 .solve-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; }
 @media (max-width: 900px) { .solve-grid { grid-template-columns: 1fr; } }
+.req { border: 1px solid hsl(var(--border)); border-radius: var(--radius); padding: 10px 12px; background: hsl(var(--card)); }
+.req .kv { grid-template-columns: 90px 1fr; }
+.req details summary { cursor: pointer; color: hsl(var(--blue)); }
+.req-body { white-space: pre-wrap; font-size: 13px; margin-top: 6px; padding: 8px 10px; background: hsl(var(--muted) / .5); border-radius: 6px; max-height: 320px; overflow: auto; }
+.req mark { background: hsl(var(--amber-bg)); color: inherit; outline: 1px solid hsl(var(--amber) / .5); border-radius: 2px; padding: 0 2px; }
 .datef { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; border: 1px dashed hsl(var(--border)); border-radius: var(--radius); }
 .datef input[type="date"] { width: 140px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }

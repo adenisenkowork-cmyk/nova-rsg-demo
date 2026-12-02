@@ -142,6 +142,7 @@
         <div class="k">В работе у РСГ</div><div>${rsg ? `<b>${A.esc(rsg.name)}</b>${rsg.id === u.id ? ' (вы)' : ''}` : '<span class="muted">никто не взял</span>'}</div>
       </div></div>
 
+      <div class="section"><h3>Исходная заявка клиента</h3>${A.requestBlock(q, l, { open: true })}</div>
       ${l.supplierOut && l.matched ? `<div class="section"><h3>В счёте сейчас</h3><div class="note red small"><b>${A.esc(l.matched.name)}</b> · ${A.esc(l.matched.sku)} · ${A.money(l.matched.price)} — у поставщика нет, счёт оплачен ${A.fmtDate(l.laneHours)}. Нужна замена.</div></div>` : ''}
       <div class="section"><h3>${l.supplierOut ? 'Причина' : 'Что пробовал ИИван'}</h3>
         <div>${A.reasonBadge(l.reason)} <span class="small">${A.esc(D.REASONS[l.reason].label)}</span> <span class="small muted">· код ${A.esc(l.reason)}</span></div>
@@ -228,6 +229,7 @@
         <div class="k">Статус счёта</div><div>${A.esc(D.QUOTE_STATUS[q.status])} · готовность ${A.readiness(q)}%</div>
         <div class="k">Категория</div><div>${A.esc(A.cat(l.categoryId).name)} · ответственный РСГ: ${resp ? A.esc(resp.name) : '—'}</div>
       </div></div>
+      <div class="section"><h3>Исходная заявка клиента</h3>${A.requestBlock(q, l, { open: true })}</div>
       ${l.supplierOut && l.matched ? `<div class="section"><h3>В счёте сейчас</h3><div class="note red small"><b>${A.esc(l.matched.name)}</b> · ${A.esc(l.matched.sku)} · ${A.money(l.matched.price)} — у поставщика нет, счёт оплачен ${A.fmtDate(l.laneHours)}. Нужна замена.</div></div>` : ''}
       <div class="section"><h3>${l.supplierOut ? 'Причина' : 'Что пробовал ИИван'}</h3>
         <div>${A.reasonBadge(l.reason)} <span class="small">${A.esc(D.REASONS[l.reason].label)}</span> <span class="small muted">· код ${A.esc(l.reason)}</span></div>

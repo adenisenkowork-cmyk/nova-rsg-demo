@@ -207,5 +207,30 @@
   // По одному из них МК уже обратился
   SEED_APPEALS[p2.lines[0].id] = { itemId: p2.lines[0].id, quoteId: p2.id, kind: 'supply', status: 'waiting', need: 'analog', comment: 'Счёт оплачен, клиент ждёт отгрузку. Поставщик снял модель с производства.', createdHoursAgo: 26, by: 'mk4', history: [{ hoursAgo: 26, text: 'МК обратился к РСГ: нет у поставщика' }] };
 
+  // Заявка-основание счёта — как в Nova (QuoteSourceRequestPanel): канал, от, получено, тема, текст, вложения
+  const NAMES = ['Петренко Игорь', 'Смирнова Ольга', 'Ахметов Марат', 'Кузнецов Дмитрий', 'Волкова Ирина', 'Зайцев Олег'];
+  const translit = (s) => s.toLowerCase().replace(/[^а-яa-z]/g, '').split('').map((c) => ({ а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ы: 'y', э: 'e', ю: 'yu', я: 'ya' }[c] || c)).join('');
+  QUOTES.forEach((q, i) => {
+    const person = NAMES[i % NAMES.length];
+    const domain = translit(q.client.replace(/^(ООО|АО|ПАО)\s*/, '')).slice(0, 14) || 'client';
+    const channel = q.id === 'q-scn' ? 'mail' : pick(['mail', 'mail', 'mail', 'manual', 'call']);
+    const lines = q.lines.map((l, k) => `${k + 1}. ${l.raw} — ${l.qty} ${l.unit}`).join('\n');
+    q.request = {
+      channel,
+      from: channel === 'mail' ? `${person} <${translit(person.split(' ')[0])}@${domain}.ru>` : person,
+      subject: channel === 'mail' ? pick(['Запрос КП', 'Заявка на поставку', 'Прошу счёт', 'КП по объекту']) + ` — ${q.client.replace(/«|»/g, '')}` : '',
+      receivedHoursAgo: q.createdHoursAgo + int(1, 30),
+      body: `Добрый день!\n\nПросим выставить счёт на следующие позиции:\n${lines}\n\nДоставка до склада, Москва. Оплата по факту счёта.\n\nС уважением,\n${person}\n${q.client}`,
+      attachments: rnd() < 0.6 ? [pick(['Спецификация.xlsx', 'Заявка.pdf', 'Опросный_лист.pdf', 'Ведомость_материалов.xlsx'])].concat(rnd() < 0.3 ? ['Фото_шильдика.jpg'] : []) : [],
+      byCommunicator: channel !== 'mail',
+    };
+  });
+  // Сценарный счёт: в письме есть то, без чего строку 4 не подобрать — это РСГ и должен видеть
+  Object.assign(QUOTES.find((q) => q.id === 'q-scn').request, {
+    subject: 'Заявка на поставку — котельная, ТеплоМонтажСервис',
+    body: 'Добрый день!\n\nДля реконструкции котельной просим выставить счёт:\n1. Отвод 90° 89х3,5 ст.20 — 40 шт\n2. Переход К 108х4-57х3 — 12 шт\n3. Фланец 1-100-16 ст.20 ГОСТ 33259 — 24 шт\n4. Фланец воротн. Ду150 Ру25 09Г2С исп.Е (под линзу) — 8 шт\n5. Болт М16х70 ГОСТ 7798 кл.пр. 8.8 — 192 шт\n6. Клапан обратный межфл. Ду100 двустворч. EPDM — 4 шт\n7. Кран шар. фланц. Ду80 Ру16 ст. — 6 шт\n8. Манометр ДМ02-100 0-1,6МПа — 10 шт\n9. Сгон Ду25 с контргайкой — 20 шт\n\nПо п.4: среда — пар, 250 °C, ответные фланцы у нас уже стоят по ГОСТ 33259 исп. Е, нужна пара под линзовое уплотнение. Аналог по ГОСТ 12821 не подойдёт.\nПо п.6: вода, до 90 °C, монтаж между фланцами Ру16.\n\nСрок — до конца месяца. Спецификация во вложении.\n\nС уважением,\nПетренко Игорь\nООО «ТеплоМонтажСервис»',
+    attachments: ['Спецификация_котельная.xlsx', 'Схема_узла_п4.pdf'],
+  });
+
   window.DEMO = { ROLES, CATEGORIES, USERS, DEPTS, REASONS, REASON_GROUPS, QUOTE_STATUS, CATALOG, QUOTES, SEED_APPEALS };
 })();

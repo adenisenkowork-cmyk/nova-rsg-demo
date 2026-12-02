@@ -199,6 +199,29 @@
     return () => s.dates[key];
   }
 
+  // «Заявка-основание счёта» (в Nova — QuoteSourceRequestPanel + CustomerRequestBody + CustomerRequestAttachmentViewer)
+  const CHANNEL = { mail: 'Почта', manual: 'Вручную', call: 'Звонок', chat: 'Чат' };
+  function requestBlock(q, l, opts = {}) {
+    const r = q.request; if (!r) return '';
+    // Подсветить строку позиции и абзацы «По п.N»
+    let html = esc(r.body);
+    if (l) {
+      const marks = [esc(l.raw), `По п.${l.n}:`];
+      marks.forEach((m) => { if (m && html.includes(m)) html = html.split(m).join(`<mark>${m}</mark>`); });
+    }
+    const att = r.attachments.length ? r.attachments.map((a) => `<span class="badge b-gray" title="В Nova открывается в CustomerRequestAttachmentViewer">📎 ${esc(a)}</span>`).join(' ') : '<span class="muted">Вложений нет.</span>';
+    return `<div class="req ${opts.compact ? 'compact' : ''}" data-src="схема: sales_customer_requests (QuoteSourceRequestPanel)">
+      <div class="req-h"><b>Заявка-основание счёта</b> ${badge(CHANNEL[r.channel], 'gray')}${r.byCommunicator ? ' <span class="small muted">Внёс коммуникатор</span>' : ''}</div>
+      <div class="kv small" style="margin:6px 0">
+        <div class="k">От</div><div>${esc(r.from)}</div>
+        <div class="k">Получено</div><div>${esc(fmtDate(r.receivedHoursAgo))}</div>
+        ${r.subject ? `<div class="k">Тема</div><div>${esc(r.subject)}</div>` : ''}
+      </div>
+      <details ${opts.open ? 'open' : ''}><summary class="small">${opts.open ? 'Текст письма' : 'Показать текст письма'}</summary><div class="req-body">${html}</div></details>
+      <div class="small" style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;align-items:center">${att}</div>
+    </div>`;
+  }
+
   function toast(text) {
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
     document.body.appendChild(t); setTimeout(() => t.remove(), 3200);
@@ -231,5 +254,5 @@
     el.querySelector('#resetBtn').onclick = () => { if (confirm('Сбросить все обращения и роль к началу демо?')) reset(); };
   }
 
-  window.APP = { D, load, save, user, userById, cat, quote, responsibleRsg, APPEAL_STATUS, OPEN_STATUSES, NEED, appeal, setAppeal, addHistory, lineState, unmatchedLines, issueLines, visibleQuotes, canAppeal, canAct, esc, money, age, ago, hoursSince, badge, reasonBadge, vipBadge, appealBadge, workBadge, inWorkRsg, quoteAmount, readiness, toast, renderTopbar, rankCatalog, resend, startResend, settleResends, RESEND_MS, dateFilter, inRange, fmtDate, fmtDay };
+  window.APP = { D, load, save, user, userById, cat, quote, responsibleRsg, APPEAL_STATUS, OPEN_STATUSES, NEED, appeal, setAppeal, addHistory, lineState, unmatchedLines, issueLines, visibleQuotes, canAppeal, canAct, esc, money, age, ago, hoursSince, badge, reasonBadge, vipBadge, appealBadge, workBadge, inWorkRsg, quoteAmount, readiness, toast, renderTopbar, requestBlock, rankCatalog, resend, startResend, settleResends, RESEND_MS, dateFilter, inRange, fmtDate, fmtDay };
 })();
