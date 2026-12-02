@@ -110,10 +110,15 @@
     ['c4', 'Кран шар. фланц. Ду80 Ру16 ст.', 6, 'шт', 'estimator'],
     ['c10', 'Манометр ДМ02-100 0-1,6МПа', 10, 'шт', 'ai'],
     ['c3', 'Сгон Ду25 с контргайкой', 20, 'шт', 'ai'],
+    ['c6', 'Задвижка 30с15нж Ду100 Ру40', 2, 'шт', null, 'no_term', 30],
+    ['c8', 'Насос циркуляционный 32-80 180мм + комплект присоединения', 1, 'компл', null, 'to_estimator_assembly', 26],
   ];
   scnLines.forEach(([cat, raw, qty, unit, by, reason, hours], i) => {
     scenario.lines.push(mkLine(scenario, i + 1, cat, raw, qty, unit, by, reason, hours));
   });
+  // Строка 10 — уже запрошена у поставщика (ждём срок), строка 11 — в очереди сметчиков
+  Object.assign(scenario.lines[9], { flow: 'supplier', flowHours: 20 });
+  Object.assign(scenario.lines[10], { flow: 'queue', flowHours: 6 });
   QUOTES.push(scenario);
 
   function mkLine(q, n, cat, raw, qty, unit, by, reason, hours) {
@@ -156,9 +161,18 @@
     QUOTES.push(q);
   }
 
+  // Где позиция сейчас: у МК (lane), запрошена у поставщика (supplier), в очереди на подбор (queue).
+  // Детерминированно по номеру строки, чтобы не сдвигать остальные демо-данные.
+  QUOTES.filter((q) => q.id !== 'q-scn').forEach((q, qi) => q.lines.forEach((l) => {
+    if (l.matched || l.flow) return;
+    const g = REASONS[l.reason].group, k = (qi * 7 + l.n) % 5;
+    if ((g === 'supplier' || g === 'wait') && k === 0) Object.assign(l, { flow: 'supplier', flowHours: Math.max(1, Math.round(l.laneHours / 3)) });
+    else if ((g === 'complex' || g === 'card' || g === 'fail') && k === 1) Object.assign(l, { flow: 'queue', flowHours: Math.max(1, Math.round(l.laneHours / 4)) });
+  }));
+
   // Уже существующие обращения (чтобы реестр РСГ не был пустым)
   const SEED_APPEALS = {};
-  const unm = QUOTES.filter((q) => q.id !== 'q-scn').flatMap((q) => q.lines.filter((l) => !l.matched).map((l) => ({ q, l })));
+  const unm = QUOTES.filter((q) => q.id !== 'q-scn').flatMap((q) => q.lines.filter((l) => !l.matched && !l.flow).map((l) => ({ q, l })));
   const plan = ['waiting', 'waiting', 'waiting', 'waiting', 'waiting', 'taken', 'taken', 'proposed', 'returned', 'picked', 'handed', 'refused'];
   plan.forEach((st, i) => {
     const { q, l } = unm[i * 3 + 1];

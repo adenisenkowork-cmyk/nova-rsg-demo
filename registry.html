@@ -228,7 +228,7 @@
               <td class="num nowrap">${l.qty} ${A.esc(l.unit)}</td>
               <td>${A.reasonBadge(l.reason)}<div class="small muted">${A.esc(D.REASONS[l.reason].label)}</div></td>
               <td class="num nowrap" style="${l.laneHours >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">${A.age(l.laneHours)}<div class="small muted" style="font-weight:400">с ${A.fmtDate(l.laneHours)}</div></td>
-              <td>${a ? (A.workBadge(a) || A.appealBadge(a)) : '<span class="muted small">нет</span>'}</td>
+              <td>${a ? (A.workBadge(a) || A.appealBadge(a)) : (A.flowBadge(l) || '<span class="muted small">нет</span>')}</td>
               <td>${act}</td>
             </tr>`;
           }).join('')}</tbody></table></div>

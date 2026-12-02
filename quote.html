@@ -205,16 +205,17 @@
         <td>${l.n}</td>
         <td>${A.esc(l.raw)}<div class="small muted">${A.esc(c.name)}</div></td>
         <td colspan="4">
-          <div>${st.refused ? A.badge(`Не предложим · РСГ ${A.userById(a.rsgId).name}`, 'red') : st.resending ? A.badge('ИИван подбирает заново…', 'blue') : A.badge('ИИван не подобрал', 'amber')} ${st.resending ? '' : A.reasonBadge(l.reason)}</div>
+          <div>${st.refused ? A.badge(`Не предложим · РСГ ${A.userById(a.rsgId).name}`, 'red') : st.resending ? A.badge('ИИван подбирает заново…', 'blue') : A.badge('ИИван не подобрал', 'amber')} ${st.resending ? '' : A.reasonBadge(l.reason)} ${st.resending || st.refused ? '' : A.flowBadge(l)}</div>
+          ${A.lineFlow(l).blocked && !st.resending && !st.refused && A.canAppeal(u, q) ? `<div class="small" style="margin-top:4px;color:hsl(var(--amber))" data-blocked-hint>${A.esc(A.lineFlow(l).hint)}</div>` : ''}
           ${st.resending ? resendNote(st.resend) : ''}
-          <div class="small" style="margin-top:4px" data-src="схема: decision.reason → decision-label.ts">${A.esc(D.REASONS[l.reason].label)} · <span class="muted" data-src="схема: communicator_lane_first_at">у вас ${A.age(l.laneHours)}</span></div>
+          <div class="small" style="margin-top:4px" data-src="схема: decision.reason → decision-label.ts">${A.esc(D.REASONS[l.reason].label)}${A.lineFlow(l).blocked ? '' : ` · <span class="muted" data-src="схема: communicator_lane_first_at">у МК ${A.age(l.laneHours)}</span>`}</div>
           ${v ? `<div class="small muted" style="margin-top:4px" data-src="схема: sales_ai_estimator_decisions.variants">Вариант ИИвана: ${A.esc(v.name)} · уверенность ${Math.round(v.confidence * 100)}%</div>` : ''}
           ${a && a.status !== 'withdrawn' && !st.resending ? appealBlock(l, a) : ''}
         </td>
         <td>
           <div class="actions">
-            ${canNew ? `<button class="btn sm primary" data-act="appeal" data-id="${l.id}" data-src="новое">Обратиться к РСГ</button>` : ''}
-            ${A.canAppeal(u, q) && !st.refused && !st.resending && !(a && ['taken', 'proposed'].includes(a.status)) ? `<button class="btn sm" data-act="resend" data-id="${l.id}" data-src="новое">Уточнить и отправить ИИвану</button>` : ''}
+            ${canNew ? (A.lineFlow(l).blocked ? `<button class="btn sm" disabled data-blocked="appeal" title="${A.esc(A.lineFlow(l).hint)}">Обратиться к РСГ</button>` : `<button class="btn sm primary" data-act="appeal" data-id="${l.id}" data-src="новое">Обратиться к РСГ</button>`) : ''}
+            ${A.canAppeal(u, q) && !st.refused && !st.resending && !(a && ['taken', 'proposed'].includes(a.status)) ? `${A.lineFlow(l).blocked ? `<button class="btn sm" disabled data-blocked="resend" title="${A.esc(A.lineFlow(l).hint)}">Уточнить и отправить ИИвану</button>` : `<button class="btn sm" data-act="resend" data-id="${l.id}" data-src="новое">Уточнить и отправить ИИвану</button>`}` : ''}
             ${A.canAppeal(u, q) && !st.refused ? `<button class="btn sm" disabled title="Есть в Nova: ManualPickPanel">Подобрать сам</button>` : ''}
             ${canSolve(st, a) ? `<button class="btn sm primary" data-act="solve" data-id="${l.id}" data-src="новое">${solving === l.id ? 'Свернуть' : a && a.status === 'waiting' ? 'Ответить на обращение' : 'Предложить решение'}</button>` : ''}
 
@@ -243,7 +244,7 @@
         <div class="small">${A.esc(D.QUOTE_STATUS[q.status])} — нужна замена</div>
         ${a && a.status !== 'withdrawn' ? appealBlock(l, a) : ''}
         <div class="actions" style="margin-top:6px">
-          ${canNew ? `<button class="btn sm primary" data-act="appeal" data-id="${l.id}" data-src="новое">Обратиться к РСГ</button>` : ''}
+          ${canNew ? (A.lineFlow(l).blocked ? `<button class="btn sm" disabled data-blocked="appeal" title="${A.esc(A.lineFlow(l).hint)}">Обратиться к РСГ</button>` : `<button class="btn sm primary" data-act="appeal" data-id="${l.id}" data-src="новое">Обратиться к РСГ</button>`) : ''}
           ${canSolve(st, a) ? `<button class="btn sm primary" data-act="solve" data-id="${l.id}">${solving === l.id ? 'Свернуть' : a && a.status === 'waiting' ? 'Ответить на обращение' : 'Предложить замену'}</button>` : ''}
           ${A.canAct(u) && a && A.OPEN_STATUSES.includes(a.status) ? `<a class="btn sm" href="rsg.html?item=${l.id}">История</a>` : ''}
         </div>
@@ -276,6 +277,7 @@
           <div id="sCands"></div>
         </div>
         <div>
+          ${A.flowNote(l)}
           <div style="margin-bottom:8px">${A.requestBlock(q, l, { open: true, compact: true })}</div>
           ${a && a.status === 'waiting' ? `<div class="note blue small" style="margin-bottom:8px"><b>Обращение МК:</b> ${A.esc(A.NEED[a.need])}${a.comment ? ` — «${A.esc(a.comment)}»` : ''}</div>` : `<div class="note small" style="margin-bottom:8px">МК не обращался — решение по вашей инициативе. МК получит уведомление.</div>`}
           ${v ? `<div class="small muted" style="margin-bottom:8px">Вариант ИИвана: ${A.esc(v.name)} · ${Math.round(v.confidence * 100)}%</div>` : ''}

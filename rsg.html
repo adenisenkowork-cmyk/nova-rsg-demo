@@ -111,7 +111,7 @@
       <div class="list-item ${l.id === selected ? 'on' : ''}" data-id="${l.id}">
         <div class="t">${A.esc(l.raw)}</div>
         <div class="small muted">${A.esc(A.cat(l.categoryId).name)} · ${l.qty} ${A.esc(l.unit)}</div>
-        <div class="small" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${a ? (A.workBadge(a) || A.appealBadge(a)) : A.badge('У МК, без обращения', 'gray')} ${A.reasonBadge(l.reason)} <span class="muted">${A.age(a ? A.hoursSince(a) : l.laneHours)}</span></div>
+        <div class="small" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${a ? (A.workBadge(a) || A.appealBadge(a)) : (A.flowBadge(l) || A.badge('У МК, без обращения', 'gray'))} ${A.reasonBadge(l.reason)} <span class="muted">${A.age(a ? A.hoursSince(a) : l.laneHours)}</span></div>
         <div class="small muted">${a ? `Обращение ${A.fmtDate(A.hoursSince(a))}` : `У МК с ${A.fmtDate(l.laneHours)}`}</div>
         <div class="small muted">${A.vipBadge(q)} ${A.esc(q.number)} · ${A.esc(q.client)} · МК ${A.esc(A.userById(q.mkId).name)}</div>
       </div>`).join('') : '<div class="empty">Здесь пусто</div>';
@@ -237,6 +237,7 @@
         ${v ? `<div class="note small" style="margin-top:6px">Вариант: <b>${A.esc(v.name)}</b> · ${A.esc(v.sku)} · ${A.money(v.price)} · уверенность ${Math.round(v.confidence * 100)}%</div>` : '<div class="small muted" style="margin-top:4px">Своего варианта у ИИвана нет.</div>'}
         <div class="small" style="margin-top:4px;${l.laneHours >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">Лежит у МК ${A.age(l.laneHours)}</div>
       </div>
+      <div class="section">${A.flowNote(l)}</div>
       <div class="section" id="laneAct"></div>`;
     const box = el.querySelector('#laneAct');
     if (!A.canAct(u)) { box.innerHTML = ''; return; }

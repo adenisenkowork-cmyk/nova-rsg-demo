@@ -222,6 +222,17 @@
     </div>`;
   }
 
+  // Позиция уже запрошена у поставщика или стоит в очереди на подбор — МК не может обратиться к РСГ / переотправить
+  function lineFlow(l) {
+    if (l.flow === 'supplier') return { blocked: true, label: 'Запрошено у поставщика', color: 'blue', src: 'схема: sent_to_supplier_at без supplier_responded_at',
+      hint: `Запрос поставщику ушёл ${fmtDate(l.flowHours)}, ждём ответа. Обратиться к РСГ можно после ответа поставщика или когда истечёт срок ожидания.` };
+    if (l.flow === 'queue') return { blocked: true, label: 'В очереди на подбор', color: 'gray', src: 'схема: status pending/assigned (очередь сметчиков)',
+      hint: `Позиция в очереди сметчиков с ${fmtDate(l.flowHours)} — её подбирают. Обратиться к РСГ можно, если её вернут вам.` };
+    return { blocked: false };
+  }
+  const flowBadge = (l) => { const f = lineFlow(l); return f.blocked ? `<span class="badge b-${f.color}" data-src="${f.src}" title="${esc(f.hint)}">${f.label} · с ${fmtDate(l.flowHours)}</span>` : ''; };
+  const flowNote = (l) => { const f = lineFlow(l); return f.blocked ? `<div class="note amber small" style="margin-bottom:8px"><b>${f.label}.</b> ${esc(f.hint)} Если решаете сейчас — запрос поставщику или подбор сметчика будут отменены.</div>` : ''; };
+
   function toast(text) {
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
     document.body.appendChild(t); setTimeout(() => t.remove(), 3200);
@@ -257,5 +268,5 @@
     el.querySelector('#resetBtn').onclick = () => { if (confirm('Сбросить все обращения и роль к началу демо?')) reset(); };
   }
 
-  window.APP = { D, load, save, user, userById, cat, quote, responsibleRsg, APPEAL_STATUS, OPEN_STATUSES, NEED, appeal, setAppeal, addHistory, lineState, unmatchedLines, issueLines, visibleQuotes, canAppeal, canAct, esc, money, age, ago, hoursSince, badge, reasonBadge, vipBadge, appealBadge, workBadge, inWorkRsg, quoteAmount, readiness, toast, renderTopbar, requestBlock, rankCatalog, resend, startResend, settleResends, RESEND_MS, dateFilter, inRange, fmtDate, fmtDay };
+  window.APP = { D, load, save, user, userById, cat, quote, responsibleRsg, APPEAL_STATUS, OPEN_STATUSES, NEED, appeal, setAppeal, addHistory, lineState, unmatchedLines, issueLines, visibleQuotes, canAppeal, canAct, esc, money, age, ago, hoursSince, badge, reasonBadge, vipBadge, appealBadge, workBadge, inWorkRsg, quoteAmount, readiness, toast, renderTopbar, lineFlow, flowBadge, flowNote, requestBlock, rankCatalog, resend, startResend, settleResends, RESEND_MS, dateFilter, inRange, fmtDate, fmtDay };
 })();
