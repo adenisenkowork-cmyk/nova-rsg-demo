@@ -2,7 +2,14 @@
   var KEY = 'nova-ui-theme';
   var THEMES = ['light', 'dark', 'system', 'blue', 'green', 'high-contrast'];
   var CLASSES = ['dark', 'blue', 'green', 'high-contrast'];
-  function stored() { try { var t = localStorage.getItem(KEY); return THEMES.indexOf(t) >= 0 ? t : 'system'; } catch (e) { return 'system'; } }
+  // По умолчанию — тёмная (решение владельца прототипа). ?theme=<тема> в ссылке задаёт тему и запоминает её.
+  function stored() {
+    try {
+      var p = new URLSearchParams(location.search).get('theme');
+      if (THEMES.indexOf(p) >= 0) { localStorage.setItem(KEY, p); return p; }
+      var t = localStorage.getItem(KEY); return THEMES.indexOf(t) >= 0 ? t : 'dark';
+    } catch (e) { return 'dark'; }
+  }
   function systemDark() { try { return window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { return false; } }
   function apply(theme) {
     var resolved = theme === 'system' ? (systemDark() ? 'dark' : 'light') : theme;

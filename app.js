@@ -505,6 +505,7 @@
       <div class="rolebox">
         <label for="roleSel">Смотрю как</label>
         <select id="roleSel" class="select">${opts}</select>
+        <button type="button" class="btn sm" id="themeQuick" title="Светлая / тёмная тема" aria-label="Светлая / тёмная тема" style="font-size:15px;min-width:34px">${document.documentElement.classList.contains('dark') ? '☀' : '☾'}</button>
         <label for="themeSel">Тема</label>
         <select id="themeSel" class="select">${(window.NOVA_THEME ? window.NOVA_THEME.options : []).map(([k, t]) => `<option value="${k}" ${window.NOVA_THEME && window.NOVA_THEME.get() === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <label class="check small"><input type="checkbox" id="srcToggle" ${load().showSrc ? 'checked' : ''}> поля: схема / новое</label>
@@ -514,7 +515,9 @@
     if (load().showSrc) document.body.classList.add('show-src');
     el.querySelector('#roleSel').onchange = (e) => { load().userId = e.target.value; save(); const p = new URLSearchParams(location.search); p.delete('as'); location.search = p.toString(); };
     el.querySelector('#srcToggle').onchange = (e) => { load().showSrc = e.target.checked; save(); document.body.classList.toggle('show-src', e.target.checked); };
-    el.querySelector('#themeSel').onchange = (e) => window.NOVA_THEME && window.NOVA_THEME.set(e.target.value);
+    const syncTheme = () => { el.querySelector('#themeQuick').textContent = document.documentElement.classList.contains('dark') ? '☀' : '☾'; if (window.NOVA_THEME) el.querySelector('#themeSel').value = window.NOVA_THEME.get(); };
+    el.querySelector('#themeSel').onchange = (e) => { window.NOVA_THEME && window.NOVA_THEME.set(e.target.value); syncTheme(); };
+    el.querySelector('#themeQuick').onclick = () => { if (!window.NOVA_THEME) return; window.NOVA_THEME.set(document.documentElement.classList.contains('dark') ? 'light' : 'dark'); syncTheme(); };
     el.querySelector('#resetBtn').onclick = () => { if (confirm('Сбросить все обращения и роль к началу демо?')) reset(); };
   }
 
