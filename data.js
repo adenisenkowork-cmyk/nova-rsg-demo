@@ -96,7 +96,7 @@
   // Сценарный счёт — фиксированный
   const scenario = {
     id: 'q-scn', number: 'С-2612-0457', client: 'ООО «ТеплоМонтажСервис»', inn: '7714123456', vip: true, mkId: 'mk1', status: 'draft',
-    createdHoursAgo: 52, lines: [],
+    createdHoursAgo: 120, lines: [],
   };
   const scnLines = [
     ['c1', 'Отвод 90° 89х3,5 ст.20', 40, 'шт', 'ai'],
@@ -149,6 +149,8 @@
       if (unmatchedAt.has(n)) q.lines.push(mkLine(q, n, cat, raw, qty, unit, null, weighted(REASONS), int(3, 230)));
       else q.lines.push(mkLine(q, n, cat, raw, qty, unit, rnd() < 0.8 ? 'ai' : 'estimator'));
     }
+    // Счёт создан раньше, чем первая позиция попала к МК
+    q.createdHoursAgo = Math.max(...q.lines.filter((l) => !l.matched).map((l) => l.laneHours)) + int(2, 48);
     QUOTES.push(q);
   }
 

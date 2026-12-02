@@ -18,7 +18,7 @@
   </div>
   <div id="ro"></div>
   <div class="tabs" id="tabs"></div>
-  <div class="filters"><label class="check" data-src="схема: contractors.is_vip_client"><input type="checkbox" id="fVip"> <span class="badge b-amber" style="font-weight:700">VIP</span> только VIP-клиенты</label></div>
+  <div class="filters"><div id="fDates"></div><label class="check" data-src="схема: contractors.is_vip_client"><input type="checkbox" id="fVip"> <span class="badge b-amber" style="font-weight:700">VIP</span> только VIP-клиенты</label></div>
   <div class="split">
     <div class="card list" id="list"></div>
     <div class="card card-pad" id="detail"></div>
@@ -47,6 +47,10 @@
   const fVip = document.getElementById('fVip');
   fVip.checked = !!st.rsg.vip;
   fVip.onchange = () => { st.rsg.vip = fVip.checked; A.save(); selected = null; render(); };
+  const dates = A.dateFilter(document.getElementById('fDates'), 'rsg', [['appeal', 'дате обращения'], ['lane', 'дате попадания к МК'], ['quote', 'дате счёта']], () => { selected = null; render(); });
+  const dateHours = (field, a, q, l) => (field === 'quote' ? q.createdHoursAgo : field === 'lane' ? l.laneHours : a ? A.hoursSince(a) : null);
+  // Позиции без обращения при фильтре «по дате обращения» не отсекаем — у них этой даты нет
+  const passDates = (a, q, l) => { const df = dates(); if (df.field === 'appeal' && !a) return true; return A.inRange(df, dateHours(df.field, a, q, l)); };
   const isRsg = u.role === 'estimator_lead';
   let selected = new URLSearchParams(location.search).get('item');
   let chosenProduct = null;
@@ -73,6 +77,7 @@
       const q = A.quote(a.quoteId); const l = q.lines.find((x) => x.id === a.itemId);
       if (isRsg && st.rsg.scope === 'mine' && !u.responsibleFor.includes(l.categoryId)) return;
       if (st.rsg.vip && !q.vip) return;
+      if (!passDates(a, q, l)) return;
       out.push({ a, q, l });
     });
     // Позиции у МК без обращения — РСГ может взять их сам
@@ -81,6 +86,7 @@
       if (a && a.status !== 'withdrawn') return;
       if (isRsg && st.rsg.scope === 'mine' && !u.responsibleFor.includes(l.categoryId)) return;
       if (st.rsg.vip && !q.vip) return;
+      if (!passDates(null, q, l)) return;
       out.push({ a: null, q, l });
     }));
     const ageOf = (x) => (x.a ? A.hoursSince(x.a) : x.l.laneHours);
@@ -105,6 +111,7 @@
         <div class="t">${A.esc(l.raw)}</div>
         <div class="small muted">${A.esc(A.cat(l.categoryId).name)} · ${l.qty} ${A.esc(l.unit)}</div>
         <div class="small" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${a ? A.appealBadge(a) : A.badge('У МК, без обращения', 'gray')} ${A.reasonBadge(l.reason)} <span class="muted">${A.age(a ? A.hoursSince(a) : l.laneHours)}</span></div>
+        <div class="small muted">${a ? `Обращение ${A.fmtDate(A.hoursSince(a))}` : `У МК с ${A.fmtDate(l.laneHours)}`}</div>
         <div class="small muted">${A.vipBadge(q)} ${A.esc(q.number)} · ${A.esc(q.client)} · МК ${A.esc(A.userById(q.mkId).name)}</div>
       </div>`).join('') : '<div class="empty">Здесь пусто</div>';
     document.querySelectorAll('.list-item').forEach((el) => el.onclick = () => { selected = el.dataset.id; chosenProduct = null; render(); });

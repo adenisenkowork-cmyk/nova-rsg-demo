@@ -115,6 +115,8 @@ main { max-width: 1400px; margin: 0 auto; padding: 16px; }
   border: 1px solid hsl(var(--border)); background: hsl(var(--background));
 }
 textarea.input { height: auto; min-height: 72px; padding: 8px 10px; width: 100%; resize: vertical; }
+.datef { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; border: 1px dashed hsl(var(--border)); border-radius: var(--radius); }
+.datef input[type="date"] { width: 140px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .check { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
 

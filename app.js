@@ -90,6 +90,61 @@
   function quoteAmount(q) { return q.lines.reduce((s, l) => { const st = lineState(l); return s + (st.matched ? st.product.price * l.qty : 0); }, 0); }
   function readiness(q) { const done = q.lines.filter((l) => { const s = lineState(l); return s.matched || s.refused; }).length; return Math.round((done / q.lines.length) * 100); }
 
+  // ── Фильтр по датам: выбор даты + диапазон «с — по» + быстрые периоды ──
+  const pad = (n) => String(n).padStart(2, '0');
+  const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const dateOf = (hours) => new Date(Date.now() - hours * 3600000);
+  const fmtDate = (hours) => { if (hours == null) return '—'; const d = dateOf(hours); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const fmtDay = (hours) => { const d = dateOf(hours); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
+  const PRESETS = [['today', 'Сегодня', 0], ['7', '7 дней', 6], ['30', '30 дней', 29], ['all', 'Всё', null]];
+  function inRange(f, hours) {
+    if (!f || (!f.from && !f.to)) return true;
+    if (hours == null) return false;
+    const t = Date.now() - hours * 3600000;
+    if (f.from && t < new Date(f.from + 'T00:00:00').getTime()) return false;
+    if (f.to && t > new Date(f.to + 'T23:59:59.999').getTime()) return false;
+    return true;
+  }
+  // fields: [[key, label]]; хранит { field, from, to } в состоянии под ключом key
+  function dateFilter(container, key, fields, onChange) {
+    const s = load(); s.dates = s.dates || {};
+    const f = s.dates[key] = s.dates[key] || { field: fields[0][0], from: '', to: '' };
+    if (!fields.some(([k]) => k === f.field)) f.field = fields[0][0];
+    container.innerHTML = `
+      <div class="datef" data-src="новое: фильтр по датам">
+        <span class="small muted">Период по</span>
+        <select class="select" data-k="field">${fields.map(([k, t]) => `<option value="${k}" ${k === f.field ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        <span class="small muted">с</span><input type="date" class="input" data-k="from" value="${f.from}">
+        <span class="small muted">по</span><input type="date" class="input" data-k="to" value="${f.to}">
+        <div class="seg">${PRESETS.map(([k, t]) => `<button type="button" data-p="${k}">${t}</button>`).join('')}</div>
+      </div>`;
+    const sync = () => {
+      container.querySelector('[data-k="from"]').value = f.from; container.querySelector('[data-k="to"]').value = f.to;
+      const today = isoDay(new Date());
+      container.querySelectorAll('[data-p]').forEach((b) => {
+        const p = PRESETS.find((x) => x[0] === b.dataset.p);
+        const on = p[2] == null ? !f.from && !f.to : f.to === today && f.from === isoDay(new Date(Date.now() - p[2] * 86400000));
+        b.classList.toggle('on', on);
+      });
+      // «по» не раньше «с»
+      container.querySelector('[data-k="to"]').min = f.from || '';
+      container.querySelector('[data-k="from"]').max = f.to || '';
+    };
+    container.querySelector('[data-k="field"]').onchange = (e) => { f.field = e.target.value; save(); onChange(); };
+    ['from', 'to'].forEach((k) => container.querySelector(`[data-k="${k}"]`).onchange = (e) => {
+      f[k] = e.target.value;
+      if (f.from && f.to && f.from > f.to) { if (k === 'from') f.to = f.from; else f.from = f.to; }
+      save(); sync(); onChange();
+    });
+    container.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
+      const p = PRESETS.find((x) => x[0] === b.dataset.p);
+      if (p[2] == null) { f.from = ''; f.to = ''; } else { f.to = isoDay(new Date()); f.from = isoDay(new Date(Date.now() - p[2] * 86400000)); }
+      save(); sync(); onChange();
+    });
+    sync();
+    return () => s.dates[key];
+  }
+
   function toast(text) {
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
     document.body.appendChild(t); setTimeout(() => t.remove(), 3200);
@@ -122,5 +177,5 @@
     el.querySelector('#resetBtn').onclick = () => { if (confirm('Сбросить все обращения и роль к началу демо?')) reset(); };
   }
 
-  window.APP = { D, load, save, user, userById, cat, quote, responsibleRsg, APPEAL_STATUS, OPEN_STATUSES, NEED, appeal, setAppeal, addHistory, lineState, unmatchedLines, visibleQuotes, canAppeal, canAct, esc, money, age, ago, hoursSince, badge, reasonBadge, vipBadge, appealBadge, quoteAmount, readiness, toast, renderTopbar };
+  window.APP = { D, load, save, user, userById, cat, quote, responsibleRsg, APPEAL_STATUS, OPEN_STATUSES, NEED, appeal, setAppeal, addHistory, lineState, unmatchedLines, visibleQuotes, canAppeal, canAct, esc, money, age, ago, hoursSince, badge, reasonBadge, vipBadge, appealBadge, quoteAmount, readiness, toast, renderTopbar, dateFilter, inRange, fmtDate, fmtDay };
 })();
