@@ -1,4 +1,3 @@
-/* Токены — как в Nova (frontend/src/app/index.css, shadcn slate) */
 :root {
   --background: 0 0% 100%;
   --foreground: 222.2 84% 4.9%;
@@ -24,44 +23,74 @@
   --radius: 0.5rem;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222 47% 7%;
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
-    --border: 217.2 32.6% 20%;
-    --blue: 213 94% 68%; --blue-bg: 217 60% 16%;
-    --amber: 43 96% 60%; --amber-bg: 32 60% 14%;
-    --green: 142 69% 58%; --green-bg: 145 50% 12%;
-    --red: 0 90% 70%; --red-bg: 0 50% 14%;
-    --violet: 262 90% 76%; --violet-bg: 262 40% 18%;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
+:root.dark {
   --background: 222.2 84% 4.9%;
   --foreground: 210 40% 98%;
-  --card: 222 47% 7%;
+  --card: 222.2 84% 4.9%;
   --primary: 210 40% 98%;
   --primary-foreground: 222.2 47.4% 11.2%;
   --secondary: 217.2 32.6% 17.5%;
   --muted: 217.2 32.6% 17.5%;
   --muted-foreground: 215 20.2% 65.1%;
   --accent: 217.2 32.6% 17.5%;
-  --border: 217.2 32.6% 20%;
-  --blue: 213 94% 68%; --blue-bg: 217 60% 16%;
-  --amber: 43 96% 60%; --amber-bg: 32 60% 14%;
-  --green: 142 69% 58%; --green-bg: 145 50% 12%;
-  --red: 0 90% 70%; --red-bg: 0 50% 14%;
-  --violet: 262 90% 76%; --violet-bg: 262 40% 18%;
+  --destructive: 0 62.8% 30.6%;
+  --border: 217.2 32.6% 17.5%;
+    --green: 142 77% 73%;  --green-bg: 145 80% 10%;
+  --blue: 199 95% 74%;   --blue-bg: 204 80% 16%;
+  --amber: 46 97% 65%;   --amber-bg: 34 87% 12%;
+  --red: 0 94% 82%;      --red-bg: 0 73% 14%;
+  --violet: 252 95% 85%; --violet-bg: 261 66% 19%;
   color-scheme: dark;
 }
+:root.dark.blue {
+  --background: 222 47% 6%;
+  --foreground: 210 40% 96%;
+  --card: 222 47% 8%;
+  --primary: 213 94% 58%;
+  --primary-foreground: 222 47% 6%;
+  --secondary: 217 40% 14%;
+  --muted: 217 40% 14%;
+  --muted-foreground: 215 20% 60%;
+  --accent: 217 40% 14%;
+  --border: 217 35% 18%;
+}
+:root.dark.green {
+  --background: 150 10% 6%;
+  --foreground: 140 15% 92%;
+  --card: 150 10% 8%;
+  --primary: 142 60% 50%;
+  --primary-foreground: 150 10% 6%;
+  --secondary: 150 8% 14%;
+  --muted: 150 8% 14%;
+  --muted-foreground: 150 10% 55%;
+  --accent: 150 8% 14%;
+  --border: 150 8% 16%;
+}
+:root.dark.high-contrast {
+  --background: 0 0% 0%;
+  --foreground: 0 0% 100%;
+  --card: 0 0% 4%;
+  --primary: 47 100% 50%;
+  --primary-foreground: 0 0% 0%;
+  --secondary: 0 0% 12%;
+  --muted: 0 0% 12%;
+  --muted-foreground: 0 0% 70%;
+  --accent: 0 0% 12%;
+  --destructive: 0 100% 50%;
+  --border: 0 0% 25%;
+    --green: 141 79% 85%;  --green-bg: 149 100% 6%;
+  --blue: 199 94% 86%;   --blue-bg: 205 100% 10%;
+  --amber: 48 96% 77%;   --amber-bg: 34 100% 8%;
+  --red: 0 93% 89%;      --red-bg: 0 100% 9%;
+  --violet: 251 91% 92%; --violet-bg: 263 75% 13%;
+}
+10 в Nova */
+:root.dark tr.unmatched td { background: hsl(var(--amber-bg) / .6); }
+:root.dark tr.unmatched:hover td { background: hsl(var(--amber-bg)); }
+:root.dark .badge { border-color: hsl(var(--foreground) / .08); }
+:root.dark .req mark { background: hsl(var(--amber-bg)); color: hsl(var(--amber)); }
+:root.dark dialog::backdrop { background: rgb(0 0 0 / .65); }
+:root.dark .toast { box-shadow: 0 6px 24px rgb(0 0 0 / .6); border: 1px solid hsl(var(--border)); }
 
 * { box-sizing: border-box; }
 body {
@@ -74,7 +103,6 @@ a { color: hsl(var(--blue)); text-decoration: none; }
 a:hover { text-decoration: underline; }
 button, input, select, textarea { font: inherit; color: inherit; }
 
-/* Шапка */
 .topbar {
   position: sticky; top: 0; z-index: 20;
   display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
@@ -97,7 +125,6 @@ main { max-width: 1400px; margin: 0 auto; padding: 16px; }
 .page-header p { margin: 4px 0 0; color: hsl(var(--muted-foreground)); }
 .pin { opacity: .5; font-size: 14px; margin-left: 6px; }
 
-/* Контролы */
 .btn {
   display: inline-flex; align-items: center; gap: 6px; justify-content: center;
   height: 32px; padding: 0 12px; border-radius: var(--radius);
@@ -136,14 +163,12 @@ tr.solve-row > td { background: hsl(var(--blue-bg) / .45); padding: 12px 14px; }
 .tabs button { border: 0; background: none; padding: 8px 14px; cursor: pointer; border-bottom: 2px solid transparent; color: hsl(var(--muted-foreground)); }
 .tabs button.on { border-color: hsl(var(--foreground)); color: hsl(var(--foreground)); font-weight: 600; }
 
-/* Карточки и KPI */
 .card { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: calc(var(--radius) + 2px); }
 .card-pad { padding: 14px 16px; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .kpi .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .kpi .l { color: hsl(var(--muted-foreground)); font-size: 12px; }
 
-/* Таблица */
 .table-wrap { overflow-x: auto; border: 1px solid hsl(var(--border)); border-radius: calc(var(--radius) + 2px); background: hsl(var(--card)); }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid hsl(var(--border)); vertical-align: top; }
@@ -157,7 +182,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr.unmatched td { background: hsl(var(--amber-bg) / .55); }
 tr.unmatched:hover td { background: hsl(var(--amber-bg)); }
 
-/* Бейджи */
 .badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap; border: 1px solid transparent; }
 .b-gray { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
 .b-blue { background: hsl(var(--blue-bg)); color: hsl(var(--blue)); }
@@ -170,7 +194,6 @@ tr.unmatched:hover td { background: hsl(var(--amber-bg)); }
 .bar { height: 6px; border-radius: 3px; background: hsl(var(--muted)); overflow: hidden; width: 80px; display: inline-block; vertical-align: middle; margin-right: 6px; }
 .bar > i { display: block; height: 100%; background: hsl(var(--green)); }
 
-/* Группы по категориям */
 details.group { margin-bottom: 8px; }
 details.group > summary { list-style: none; cursor: pointer; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 details.group > summary::-webkit-details-marker { display: none; }
@@ -178,7 +201,6 @@ details.group > summary .caret { transition: transform .15s; display: inline-blo
 details.group[open] > summary .caret { transform: rotate(90deg); }
 details.group .table-wrap { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
 
-/* Двухколоночный layout РСГ */
 .split { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 14px; align-items: start; }
 @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
 .list { max-height: calc(100vh - 220px); overflow: auto; }
@@ -205,7 +227,6 @@ details.group .table-wrap { border-radius: 0; border-left: 0; border-right: 0; b
 .product-row:hover { background: hsl(var(--muted) / .5); }
 .product-row.on { border-color: hsl(var(--blue)); background: hsl(var(--blue-bg)); }
 
-/* Диалог */
 dialog { border: 1px solid hsl(var(--border)); border-radius: 12px; padding: 0; width: min(560px, calc(100vw - 32px)); background: hsl(var(--card)); color: hsl(var(--foreground)); }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 .dlg-h { padding: 14px 18px; border-bottom: 1px solid hsl(var(--border)); font-weight: 600; font-size: 16px; }
@@ -216,7 +237,6 @@ dialog::backdrop { background: rgb(0 0 0 / .4); }
 
 .toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); padding: 10px 14px; border-radius: var(--radius); box-shadow: 0 6px 24px rgb(0 0 0 / .2); max-width: 420px; }
 
-/* Происхождение полей: схема / новое */
 [data-src] { position: relative; }
 body.show-src [data-src]::after {
   content: attr(data-src); display: inline-block; margin-left: 4px;

@@ -244,6 +244,8 @@
       <div class="rolebox">
         <label for="roleSel">Смотрю как</label>
         <select id="roleSel" class="select">${opts}</select>
+        <label for="themeSel">Тема</label>
+        <select id="themeSel" class="select" data-src="как в Nova: theme-toggle">${(window.NOVA_THEME ? window.NOVA_THEME.options : []).map(([k, t]) => `<option value="${k}" ${window.NOVA_THEME && window.NOVA_THEME.get() === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <label class="check small"><input type="checkbox" id="srcToggle" ${load().showSrc ? 'checked' : ''}> поля: схема / новое</label>
         <button class="btn sm" id="resetBtn" title="Вернуть демо-данные к началу">Сбросить демо</button>
       </div>`;
@@ -251,6 +253,7 @@
     if (load().showSrc) document.body.classList.add('show-src');
     el.querySelector('#roleSel').onchange = (e) => { load().userId = e.target.value; save(); const p = new URLSearchParams(location.search); p.delete('as'); location.search = p.toString(); };
     el.querySelector('#srcToggle').onchange = (e) => { load().showSrc = e.target.checked; save(); document.body.classList.toggle('show-src', e.target.checked); };
+    el.querySelector('#themeSel').onchange = (e) => window.NOVA_THEME && window.NOVA_THEME.set(e.target.value);
     el.querySelector('#resetBtn').onclick = () => { if (confirm('Сбросить все обращения и роль к началу демо?')) reset(); };
   }
 
