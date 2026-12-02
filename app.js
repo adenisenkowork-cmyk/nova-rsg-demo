@@ -35,6 +35,7 @@
     handed: { label: 'Передано сметчику', color: 'gray' },
     refused: { label: 'Не предложим', color: 'red' },
     withdrawn: { label: 'Отозвано МК', color: 'gray' },
+    resent: { label: 'Уточнено, отправлено ИИвану', color: 'blue' },
     accepted: { label: 'Замена принята', color: 'green' },
   };
   const OPEN_STATUSES = ['waiting', 'taken', 'proposed'];
@@ -48,24 +49,68 @@
   function setAppeal(itemId, a) { load().appeals[itemId] = a; save(); }
   function addHistory(a, text) { a.history = a.history || []; a.history.push({ at: Date.now(), text }); }
 
-  // Позиция считается подобранной, если её подобрал ИИ/сметчик, РСГ, или МК принял замену
-  function lineState(l) {
+  // ── Уточнить запрос и переотправить ИИвану (может МК своего счёта и любой РСГ/РСО) ──
+  const RESEND_MS = 2500; // в демо ИИван «думает» 2,5 секунды
+  function rankCatalog(catId, query) {
+    const words = String(query).toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+    const pool = D.CATALOG.filter((p) => p.categoryId === catId);
+    const score = (p) => words.filter((w) => `${p.name} ${p.sku}`.toLowerCase().includes(w)).length;
+    return pool.map((p) => ({ p, s: score(p) })).sort((x, y) => y.s - x.s).map((x) => x.p);
+  }
+  const resend = (itemId) => (load().resends || {})[itemId] || null;
+  function settleResends() {
+    const s = load(); let changed = false;
+    Object.values(s.resends || {}).forEach((r) => {
+      if (r.status === 'running' && Date.now() - r.at >= RESEND_MS) {
+        const l = D.QUOTES.flatMap((q) => q.lines).find((x) => x.id === r.itemId);
+        r.status = 'matched'; r.product = rankCatalog(l.categoryId, r.text)[0]; r.doneAt = Date.now(); changed = true;
+      }
+    });
+    if (changed) save();
+    return changed;
+  }
+  function startResend(l, by, fields) {
+    const s = load(); s.resends = s.resends || {};
+    s.resends[l.id] = { itemId: l.id, status: 'running', at: Date.now(), by: by.id, byRole: by.role, ...fields };
+    // Открытое обращение к РСГ закрывается: позиция снова у ИИвана
     const a = appeal(l.id);
+    if (a && ['waiting', 'taken', 'returned'].includes(a.status)) {
+      a.status = 'resent'; if (by.role !== 'communicator') a.rsgId = by.id;
+      addHistory(a, `${by.name} уточнил запрос и отправил ИИвану`);
+    }
+    save();
+  }
+
+  // Позиция считается подобранной, если её подобрал ИИ/сметчик, РСГ, ИИван после уточнения, или МК принял замену
+  function lineState(l) {
+    settleResends();
+    const a = appeal(l.id);
+    if (l.matched && l.supplierOut) {
+      // Замена от РСГ поставлена в счёт — позиция решена
+      if (a && (a.status === 'picked' || a.status === 'accepted')) return { matched: true, by: 'rsg', product: a.answer.product, appeal: a, replacedFrom: l.matched };
+      if (a && a.status === 'refused') return { matched: false, refused: true, appeal: a, supplierOut: true };
+      return { matched: true, by: l.matched.by, product: l.matched, supplierOut: true, appeal: a };
+    }
     if (l.matched) return { matched: true, by: l.matched.by, product: l.matched };
+    const r = resend(l.id);
+    if (r && r.status === 'matched') return { matched: true, by: 'ai_resend', product: r.product, resend: r, appeal: a };
+    if (r && r.status === 'running') return { matched: false, resending: true, resend: r, appeal: a };
     if (a && (a.status === 'picked' || a.status === 'accepted')) return { matched: true, by: 'rsg', product: a.answer.product, appeal: a };
     if (a && a.status === 'handed') return { matched: false, handed: true, appeal: a };
     if (a && a.status === 'refused') return { matched: false, refused: true, appeal: a };
     return { matched: false, appeal: a };
   }
   const unmatchedLines = (q) => q.lines.filter((l) => { const s = lineState(l); return !s.matched && !s.refused; });
+  // Позиции, требующие решения: не подобранные ИИваном + «нет у поставщика» в оплаченных счетах
+  const issueLines = (q) => q.lines.filter((l) => { const s = lineState(l); return (!s.matched && !s.refused) || s.supplierOut; });
 
   // ── Видимость (зона видимости по роли) ──
   // МК — свои счета; РОП — счета МК своего отдела; РСГ — все или «мои категории»; РСО — все.
   function visibleQuotes(u, scope) {
-    let qs = D.QUOTES.filter((q) => unmatchedLines(q).length > 0);
+    let qs = D.QUOTES.filter((q) => issueLines(q).length > 0);
     if (u.role === 'communicator') return qs.filter((q) => q.mkId === u.id);
     if (u.role === 'sales_head') return qs.filter((q) => userById(q.mkId).dept === u.dept);
-    if (u.role === 'estimator_lead' && scope === 'mine') return qs.filter((q) => unmatchedLines(q).some((l) => u.responsibleFor.includes(l.categoryId)));
+    if (u.role === 'estimator_lead' && scope === 'mine') return qs.filter((q) => issueLines(q).some((l) => u.responsibleFor.includes(l.categoryId)));
     return qs;
   }
   const canAppeal = (u, q) => u.role === 'communicator' && q.mkId === u.id;
@@ -86,6 +131,15 @@
   const badge = (text, color, title) => `<span class="badge b-${color || 'gray'}"${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
   const reasonBadge = (code) => { const r = D.REASONS[code]; const g = D.REASON_GROUPS[r.group]; return badge(g.label, g.color, `${g.hint}. Код: ${code} — ${r.label}`); };
   const vipBadge = (q) => (q.vip ? '<span class="badge b-amber" title="VIP-клиент (contractors.is_vip_client)" style="font-weight:700">VIP</span>' : '');
+  // У какого РСГ позиция в работе: taken / proposed (ждёт МК) — РСГ известен; waiting — никто не взял
+  const IN_WORK = ['taken', 'proposed'];
+  const inWorkRsg = (a) => (a && IN_WORK.includes(a.status) && a.rsgId ? userById(a.rsgId) : null);
+  function workBadge(a) {
+    const r = inWorkRsg(a);
+    if (r) return `<span class="badge b-blue" style="font-weight:600" data-src="новое: rsg_taken_by">В работе у РСГ — ${esc(r.name)}</span>`;
+    if (a && a.status === 'waiting') return '<span class="badge b-amber">Ждёт РСГ — никто не взял</span>';
+    return '';
+  }
   const appealBadge = (a) => (a ? badge(APPEAL_STATUS[a.status].label, APPEAL_STATUS[a.status].color) : '');
   function quoteAmount(q) { return q.lines.reduce((s, l) => { const st = lineState(l); return s + (st.matched ? st.product.price * l.qty : 0); }, 0); }
   function readiness(q) { const done = q.lines.filter((l) => { const s = lineState(l); return s.matched || s.refused; }).length; return Math.round((done / q.lines.length) * 100); }
@@ -177,5 +231,5 @@
     el.querySelector('#resetBtn').onclick = () => { if (confirm('Сбросить все обращения и роль к началу демо?')) reset(); };
   }
 
-  window.APP = { D, load, save, user, userById, cat, quote, responsibleRsg, APPEAL_STATUS, OPEN_STATUSES, NEED, appeal, setAppeal, addHistory, lineState, unmatchedLines, visibleQuotes, canAppeal, canAct, esc, money, age, ago, hoursSince, badge, reasonBadge, vipBadge, appealBadge, quoteAmount, readiness, toast, renderTopbar, dateFilter, inRange, fmtDate, fmtDay };
+  window.APP = { D, load, save, user, userById, cat, quote, responsibleRsg, APPEAL_STATUS, OPEN_STATUSES, NEED, appeal, setAppeal, addHistory, lineState, unmatchedLines, issueLines, visibleQuotes, canAppeal, canAct, esc, money, age, ago, hoursSince, badge, reasonBadge, vipBadge, appealBadge, workBadge, inWorkRsg, quoteAmount, readiness, toast, renderTopbar, rankCatalog, resend, startResend, settleResends, RESEND_MS, dateFilter, inRange, fmtDate, fmtDay };
 })();

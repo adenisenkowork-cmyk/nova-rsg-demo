@@ -49,6 +49,7 @@
     to_estimator_assembly: { label: 'клиенту нужно несколько товаров вместе', group: 'complex', w: 7 },
     stale_hold: { label: 'зависла за ИИ, возвращена', group: 'fail', w: 5 },
     low_confidence: { label: 'уверенность ниже порога', group: 'unsure', w: 5 },
+    supplier_out: { label: 'нет у поставщика — счёт уже оплачен', group: 'supply', w: 0 },
     unit_mismatch: { label: 'единицы запроса и товара не совпадают', group: 'unsure', w: 1 },
     models_down: { label: 'все модели стоят', group: 'fail', w: 1 },
     price_refused: { label: 'цена не подтверждена при записи', group: 'supplier', w: 1 },
@@ -61,9 +62,10 @@
     unsure: { label: 'ИИван не уверен', color: 'gray', hint: 'Есть кандидат, но уверенность ниже порога' },
     complex: { label: 'Сложная позиция', color: 'gray', hint: 'Комплект, разбивка или непрочитанный файл' },
     fail: { label: 'Сбой ИИ', color: 'red', hint: 'Технический сбой — позицию вернули людям' },
+    supply: { label: 'Нет у поставщика', color: 'red', hint: 'Счёт оплачен, подобранного товара у поставщика нет — нужна замена' },
   };
 
-  const QUOTE_STATUS = { draft: 'Черновик', review: 'На проверке', sent: 'Отправлен', opened: 'Открыт клиентом' };
+  const QUOTE_STATUS = { draft: 'Черновик', review: 'На проверке', sent: 'Отправлен', opened: 'Открыт клиентом', paid: 'Оплачен' };
 
   // ── Детерминированный генератор ──
   let seed = 20261202;
@@ -177,6 +179,33 @@
     if (st === 'refused') { a.answer = { text: 'Не предложим: снят с производства, аналога у поставщиков нет.' }; a.history.push({ hoursAgo: 1, text: 'РСГ: «Не предложим»' }); }
     SEED_APPEALS[l.id] = a;
   });
+
+  // Оплаченные счета: всё подобрано, но у поставщика пропал товар (сигнал снабжения)
+  function paidQuote(id, number, client, mkId, specs, outIdx, outHours) {
+    const q = { id, number, client, inn: inn(), vip: VIP_CLIENTS.has(client), mkId, status: 'paid', createdHoursAgo: outHours + int(48, 200), lines: [] };
+    specs.forEach(([cat, raw, qty, unit], i) => q.lines.push(mkLine(q, i + 1, cat, raw, qty, unit, 'ai')));
+    outIdx.forEach((i) => Object.assign(q.lines[i], { supplierOut: true, reason: 'supplier_out', laneHours: outHours }));
+    QUOTES.push(q);
+    return q;
+  }
+  paidQuote('q-paid', 'С-2611-0388', 'АО «ТЭЦ-Сервис»', 'mk1', [
+    ['c6', 'Задвижка 30с41нж Ду150 Ру16', 4, 'шт'],
+    ['c2', 'Фланец 1-100-16 ст.20 ГОСТ 33259', 8, 'шт'],
+    ['c4', 'Кран шар. фланц. Ду80 Ру16 ст.', 6, 'шт'],
+    ['c11', 'Болт М16х70 ГОСТ 7798 кл.пр. 8.8', 64, 'шт'],
+    ['c10', 'Манометр ДМ02-100 0-1,6МПа', 4, 'шт'],
+  ], [2], 20);
+  const p2 = paidQuote('q-paid2', 'С-2611-0412', 'ООО «НефтеМашСервис»', 'mk4', [
+    ['c8', 'Насос К 80-50-200 с дв. 15кВт', 2, 'шт'],
+    ['c7', 'Эл.двигатель АИР100L4 4кВт 1500об', 2, 'шт'],
+    ['c9', 'Датчик давления 0-16 бар 4-20мА G1/2', 6, 'шт'],
+  ], [0], 30);
+  paidQuote('q-paid3', 'С-2611-0431', 'ПАО «Котельный завод»', 'mk2', [
+    ['c5', 'Клапан обратный 16ч10п Ду65', 10, 'шт'],
+    ['c1', 'Отвод 90° 89х3,5 ст.20', 120, 'шт'],
+  ], [0], 7);
+  // По одному из них МК уже обратился
+  SEED_APPEALS[p2.lines[0].id] = { itemId: p2.lines[0].id, quoteId: p2.id, kind: 'supply', status: 'waiting', need: 'analog', comment: 'Счёт оплачен, клиент ждёт отгрузку. Поставщик снял модель с производства.', createdHoursAgo: 26, by: 'mk4', history: [{ hoursAgo: 26, text: 'МК обратился к РСГ: нет у поставщика' }] };
 
   window.DEMO = { ROLES, CATEGORIES, USERS, DEPTS, REASONS, REASON_GROUPS, QUOTE_STATUS, CATALOG, QUOTES, SEED_APPEALS };
 })();

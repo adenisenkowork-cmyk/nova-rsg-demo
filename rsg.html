@@ -67,7 +67,7 @@
     lane: { label: 'Лежат у МК без обращения', f: (a) => !a },
     mine: { label: 'В работе у меня', f: (a) => !!a && ['taken', 'proposed'].includes(a.status) && a.rsgId === u.id },
     work: { label: 'В работе у всех', f: (a) => !!a && ['taken', 'proposed'].includes(a.status) },
-    done: { label: 'Решённые', f: (a) => !!a && ['picked', 'accepted', 'returned', 'handed', 'refused'].includes(a.status) },
+    done: { label: 'Решённые', f: (a) => !!a && ['picked', 'accepted', 'returned', 'handed', 'refused', 'resent'].includes(a.status) },
   };
 
   function all() {
@@ -81,7 +81,7 @@
       out.push({ a, q, l });
     });
     // Позиции у МК без обращения — РСГ может взять их сам
-    D.QUOTES.forEach((q) => A.unmatchedLines(q).forEach((l) => {
+    D.QUOTES.forEach((q) => A.issueLines(q).forEach((l) => {
       const a = A.appeal(l.id);
       if (a && a.status !== 'withdrawn') return;
       if (isRsg && st.rsg.scope === 'mine' && !u.responsibleFor.includes(l.categoryId)) return;
@@ -110,7 +110,7 @@
       <div class="list-item ${l.id === selected ? 'on' : ''}" data-id="${l.id}">
         <div class="t">${A.esc(l.raw)}</div>
         <div class="small muted">${A.esc(A.cat(l.categoryId).name)} · ${l.qty} ${A.esc(l.unit)}</div>
-        <div class="small" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${a ? A.appealBadge(a) : A.badge('У МК, без обращения', 'gray')} ${A.reasonBadge(l.reason)} <span class="muted">${A.age(a ? A.hoursSince(a) : l.laneHours)}</span></div>
+        <div class="small" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${a ? (A.workBadge(a) || A.appealBadge(a)) : A.badge('У МК, без обращения', 'gray')} ${A.reasonBadge(l.reason)} <span class="muted">${A.age(a ? A.hoursSince(a) : l.laneHours)}</span></div>
         <div class="small muted">${a ? `Обращение ${A.fmtDate(A.hoursSince(a))}` : `У МК с ${A.fmtDate(l.laneHours)}`}</div>
         <div class="small muted">${A.vipBadge(q)} ${A.esc(q.number)} · ${A.esc(q.client)} · МК ${A.esc(A.userById(q.mkId).name)}</div>
       </div>`).join('') : '<div class="empty">Здесь пусто</div>';
@@ -131,7 +131,7 @@
       <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div><div style="font-size:18px;font-weight:700">${A.esc(l.raw)}</div>
           <div class="muted">${l.qty} ${A.esc(l.unit)} · строка ${l.n} счёта <a href="quote.html?id=${q.id}#${l.id}">${A.esc(q.number)}</a></div></div>
-        <div>${A.appealBadge(a)}</div>
+        <div>${A.workBadge(a) || A.appealBadge(a)}</div>
       </div>
 
       <div class="section"><h3>Счёт</h3><div class="kv">
@@ -139,10 +139,11 @@
         <div class="k">МК</div><div>${A.esc(A.userById(q.mkId).name)}</div>
         <div class="k">Статус счёта</div><div>${A.esc(D.QUOTE_STATUS[q.status])} · готовность ${A.readiness(q)}%</div>
         <div class="k">Категория</div><div data-src="схема: assignments.category_id">${A.esc(A.cat(l.categoryId).name)} · ответственный РСГ: ${resp ? A.esc(resp.name) : '—'}</div>
-        <div class="k">Взял</div><div>${rsg ? A.esc(rsg.name) : '<span class="muted">никто</span>'}</div>
+        <div class="k">В работе у РСГ</div><div>${rsg ? `<b>${A.esc(rsg.name)}</b>${rsg.id === u.id ? ' (вы)' : ''}` : '<span class="muted">никто не взял</span>'}</div>
       </div></div>
 
-      <div class="section"><h3>Что пробовал ИИван</h3>
+      ${l.supplierOut && l.matched ? `<div class="section"><h3>В счёте сейчас</h3><div class="note red small"><b>${A.esc(l.matched.name)}</b> · ${A.esc(l.matched.sku)} · ${A.money(l.matched.price)} — у поставщика нет, счёт оплачен ${A.fmtDate(l.laneHours)}. Нужна замена.</div></div>` : ''}
+      <div class="section"><h3>${l.supplierOut ? 'Причина' : 'Что пробовал ИИван'}</h3>
         <div>${A.reasonBadge(l.reason)} <span class="small">${A.esc(D.REASONS[l.reason].label)}</span> <span class="small muted">· код ${A.esc(l.reason)}</span></div>
         ${v ? `<div class="note small" style="margin-top:6px" data-src="схема: decision.variants">Вариант: <b>${A.esc(v.name)}</b> · ${A.esc(v.sku)} · ${A.money(v.price)} · уверенность ${Math.round(v.confidence * 100)}%</div>` : '<div class="small muted" style="margin-top:4px">Своего варианта у ИИвана нет.</div>'}
         <div class="small muted" style="margin-top:4px">У МК до обращения: ${A.age(l.laneHours)}</div>
@@ -227,7 +228,8 @@
         <div class="k">Статус счёта</div><div>${A.esc(D.QUOTE_STATUS[q.status])} · готовность ${A.readiness(q)}%</div>
         <div class="k">Категория</div><div>${A.esc(A.cat(l.categoryId).name)} · ответственный РСГ: ${resp ? A.esc(resp.name) : '—'}</div>
       </div></div>
-      <div class="section"><h3>Что пробовал ИИван</h3>
+      ${l.supplierOut && l.matched ? `<div class="section"><h3>В счёте сейчас</h3><div class="note red small"><b>${A.esc(l.matched.name)}</b> · ${A.esc(l.matched.sku)} · ${A.money(l.matched.price)} — у поставщика нет, счёт оплачен ${A.fmtDate(l.laneHours)}. Нужна замена.</div></div>` : ''}
+      <div class="section"><h3>${l.supplierOut ? 'Причина' : 'Что пробовал ИИван'}</h3>
         <div>${A.reasonBadge(l.reason)} <span class="small">${A.esc(D.REASONS[l.reason].label)}</span> <span class="small muted">· код ${A.esc(l.reason)}</span></div>
         ${v ? `<div class="note small" style="margin-top:6px">Вариант: <b>${A.esc(v.name)}</b> · ${A.esc(v.sku)} · ${A.money(v.price)} · уверенность ${Math.round(v.confidence * 100)}%</div>` : '<div class="small muted" style="margin-top:4px">Своего варианта у ИИвана нет.</div>'}
         <div class="small" style="margin-top:4px;${l.laneHours >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">Лежит у МК ${A.age(l.laneHours)}</div>

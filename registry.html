@@ -32,6 +32,7 @@
       <option value="open">Ждут ответа РСГ</option>
       <option value="answered">Есть ответ РСГ</option>
     </select>
+    <select class="select" id="fRsg" data-src="новое: rsg_taken_by"><option value="">РСГ в работе: все</option><option value="none">Никто не взял</option></select>
     <label class="check"><input type="checkbox" id="fOld"> у МК дольше 3 дней</label>
     <div id="fDates"></div>
     <label class="check" data-src="схема: contractors.is_vip_client"><input type="checkbox" id="fVip"> <span class="badge b-amber" style="font-weight:700">VIP</span> только VIP-клиенты</label>
@@ -56,8 +57,8 @@
   const zone = {
     communicator: 'Ваши счета, где ИИван подобрал не всё. Отсюда можно открыть счёт и обратиться к РСГ по позиции.',
     sales_head: `Счета МК вашего отдела (${D.DEPTS[u.dept]}). Только просмотр.`,
-    estimator_lead: 'Все счета компании с неподобранными позициями. Любую позицию можно взять у МК и решить — кнопка «Решить» на вкладке «По категориям».',
-    estimator_head: 'Все счета компании с неподобранными позициями.',
+    estimator_lead: 'Все счета компании с неподобранными позициями и оплаченные, где товара нет у поставщика, — их видят все РСГ. Откройте счёт и предложите решение прямо в нём, не дожидаясь обращения МК.',
+    estimator_head: 'Все счета компании с неподобранными позициями. Решение можно предложить прямо в счёте.',
   }[u.role];
   document.getElementById('subtitle').textContent = zone;
 
@@ -78,7 +79,9 @@
   D.CATEGORIES.forEach((c) => fC.insertAdjacentHTML('beforeend', `<option value="${c.id}">${A.esc(c.name)}</option>`));
   D.USERS.filter((x) => x.role === 'communicator' && (u.role !== 'sales_head' || x.dept === u.dept)).forEach((m) => fM.insertAdjacentHTML('beforeend', `<option value="${m.id}">${A.esc(m.name)}</option>`));
   if (u.role === 'communicator') fM.style.display = 'none';
-  ['fSearch', 'fGroup', 'fCat', 'fMk', 'fAppeal', 'fOld', 'fVip'].forEach((id) => document.getElementById(id).addEventListener('input', render));
+  const fR = document.getElementById('fRsg');
+  D.USERS.filter((x) => x.role === 'estimator_lead' || x.role === 'estimator_head').forEach((r) => fR.insertAdjacentHTML('beforeend', `<option value="${r.id}">В работе у ${A.esc(r.name)}</option>`));
+  ['fSearch', 'fGroup', 'fCat', 'fMk', 'fAppeal', 'fOld', 'fVip', 'fRsg'].forEach((id) => document.getElementById(id).addEventListener('input', render));
   // Даты: счёта (sales_quotes.created_at), попадания к МК (communicator_lane_first_at), обращения (новое)
   const dates = A.dateFilter(document.getElementById('fDates'), 'registry', [['quote', 'дате счёта'], ['lane', 'дате попадания к МК'], ['appeal', 'дате обращения к РСГ']], () => render());
   const dateHours = (field, q, l) => {
@@ -99,6 +102,8 @@
     if (ap === 'answered' && !(a && !A.OPEN_STATUSES.includes(a.status))) return false;
     if (old && l.laneHours < 72) return false;
     if (document.getElementById('fVip').checked && !q.vip) return false;
+    if (fR.value === 'none' && A.inWorkRsg(a)) return false;
+    if (fR.value && fR.value !== 'none') { const r = A.inWorkRsg(a); if (!r || r.id !== fR.value) return false; }
     const df = dates(); if (!A.inRange(df, dateHours(df.field, q, l))) return false;
     if (isRsg && st.reg.scope === 'mine' && !u.responsibleFor.includes(l.categoryId)) return false;
     if (s && !(`${q.number} ${q.client} ${q.inn} ${l.raw}`.toLowerCase().includes(s))) return false;
@@ -108,7 +113,7 @@
   function rows() {
     const out = [];
     A.visibleQuotes(u, st.reg.scope).forEach((q) => {
-      const ls = A.unmatchedLines(q).filter((l) => lineMatchesFilters(q, l));
+      const ls = A.issueLines(q).filter((l) => lineMatchesFilters(q, l));
       if (ls.length) out.push({ q, ls });
     });
     return out;
@@ -138,6 +143,10 @@
     return `<div class="chips">${keys.map((k) => A.badge(`${A.APPEAL_STATUS[k].label}: ${cnt[k]}`, A.APPEAL_STATUS[k].color)).join('')}</div>`;
   }
 
+  function inWorkNames(ls) {
+    const names = [...new Set(ls.map((l) => A.inWorkRsg(A.appeal(l.id))).filter(Boolean).map((r) => r.name))];
+    return names.length ? `<div class="small" style="margin-top:4px" data-src="новое: rsg_taken_by">В работе у РСГ: <b>${names.map(A.esc).join(', ')}</b></div>` : '';
+  }
   function renderByQuotes(data) {
     if (!data.length) return '<div class="card empty">Нет счетов под выбранные фильтры</div>';
     // VIP-клиенты наверху, внутри — по самой старой позиции
@@ -150,9 +159,9 @@
         <th class="nowrap" data-src="схема: sales_quotes.created_at">Дата счёта</th>
         <th data-src="схема: sales_quote_status">Статус</th>
         <th data-src="схема: processed_percentage">Готовность</th>
-        <th class="num" data-src="схема: pending_items / total_items">Не подобрано</th>
+        <th class="num" data-src="схема: pending_items / total_items">Не подобрано / нет у поставщика</th>
         <th data-src="схема: sales_ai_estimator_decisions.reason → новое: группа">Почему ИИван не подобрал</th>
-        <th data-src="новое: обращение МК">Обращения к РСГ</th>
+        <th data-src="новое: обращение МК">Обращения к РСГ / у кого в работе</th>
         <th class="num" data-src="схема: communicator_lane_first_at">Самая старая у МК</th>
         <th class="num" data-src="схема: total_amount">Сумма подобранного</th>
       </tr></thead><tbody>
@@ -166,11 +175,11 @@
           <td>${A.vipBadge(q)} ${A.esc(q.client)}<div class="muted small">ИНН ${A.esc(q.inn)}</div></td>
           ${u.role !== 'communicator' ? `<td class="nowrap">${A.esc(A.userById(q.mkId).name)}</td>` : ''}
           <td class="nowrap">${A.fmtDay(q.createdHoursAgo)}</td>
-          <td>${A.badge(D.QUOTE_STATUS[q.status], q.status === 'draft' ? 'gray' : 'blue')}</td>
+          <td>${A.badge(D.QUOTE_STATUS[q.status], q.status === 'draft' ? 'gray' : q.status === 'paid' ? 'green' : 'blue')}</td>
           <td class="nowrap"><span class="bar"><i style="width:${r}%"></i></span>${r}%</td>
-          <td class="num"><b>${ls.length}</b> <span class="muted">из ${q.lines.length}</span></td>
+          <td class="num">${(() => { const out = ls.filter((l) => l.supplierOut).length; const un = ls.length - out; return `${un ? `<b>${un}</b> <span class="muted">из ${q.lines.length}</span>` : ''}${out ? `<div>${A.badge(`нет у поставщика: ${out}`, 'red')}</div>` : ''}`; })()}</td>
           <td><div class="chips">${Object.entries(groups).map(([g, n]) => A.badge(`${D.REASON_GROUPS[g].label}${n > 1 ? ' ×' + n : ''}`, D.REASON_GROUPS[g].color, D.REASON_GROUPS[g].hint)).join('')}</div></td>
-          <td>${appealsSummary(ls)}</td>
+          <td>${appealsSummary(ls)}${inWorkNames(ls)}</td>
           <td class="num nowrap" style="${maxH >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">${A.age(maxH)}<div class="small muted" style="font-weight:400">с ${A.fmtDate(maxH)}</div></td>
           <td class="num nowrap">${A.money(A.quoteAmount(q))}</td>
         </tr>`;
@@ -201,14 +210,14 @@
           <span class="small muted" data-src="новое: РСГ ↔ категории">РСГ категории: ${resp ? A.esc(resp.name) : '—'}${mine ? ' (вы)' : ''}</span>
         </summary>
         <div class="table-wrap"><table>
-          <thead><tr><th>Счёт</th><th>Клиент</th><th>МК</th><th>№</th><th>Позиция клиента</th><th class="num">Кол-во</th><th>Почему ИИван не подобрал</th><th class="num">У МК</th><th>Обращение</th><th></th></tr></thead>
+          <thead><tr><th>Счёт</th><th>Клиент</th><th>МК</th><th>№</th><th>Позиция клиента</th><th class="num">Кол-во</th><th>Почему ИИван не подобрал</th><th class="num">У МК</th><th>Обращение / у кого в работе</th><th></th></tr></thead>
           <tbody>${list.map(({ q, l }) => {
             const a = A.appeal(l.id);
             const act = !A.canAct(u)
               ? `<a class="btn sm" href="quote.html?id=${q.id}#${l.id}">Открыть</a>`
               : a && A.OPEN_STATUSES.includes(a.status)
                 ? `<a class="btn sm" href="rsg.html?item=${l.id}">Разобрать</a>`
-                : `<a class="btn sm primary" href="rsg.html?item=${l.id}" title="Взять у МК и решить самому">Решить</a>`;
+                : `<a class="btn sm primary" href="quote.html?id=${q.id}&solve=${l.id}#${l.id}" title="Открыть счёт и предложить решение в нём">Решить в счёте</a>`;
             return `<tr>
               <td class="nowrap"><a href="quote.html?id=${q.id}">${A.esc(q.number)}</a></td>
               <td>${A.vipBadge(q)} ${A.esc(q.client)}</td>
@@ -218,7 +227,7 @@
               <td class="num nowrap">${l.qty} ${A.esc(l.unit)}</td>
               <td>${A.reasonBadge(l.reason)}<div class="small muted">${A.esc(D.REASONS[l.reason].label)}</div></td>
               <td class="num nowrap" style="${l.laneHours >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">${A.age(l.laneHours)}<div class="small muted" style="font-weight:400">с ${A.fmtDate(l.laneHours)}</div></td>
-              <td>${a ? A.appealBadge(a) : '<span class="muted small">нет</span>'}</td>
+              <td>${a ? (A.workBadge(a) || A.appealBadge(a)) : '<span class="muted small">нет</span>'}</td>
               <td>${act}</td>
             </tr>`;
           }).join('')}</tbody></table></div>

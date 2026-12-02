@@ -115,6 +115,9 @@ main { max-width: 1400px; margin: 0 auto; padding: 16px; }
   border: 1px solid hsl(var(--border)); background: hsl(var(--background));
 }
 textarea.input { height: auto; min-height: 72px; padding: 8px 10px; width: 100%; resize: vertical; }
+tr.solve-row > td { background: hsl(var(--blue-bg) / .45); padding: 12px 14px; }
+.solve-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 900px) { .solve-grid { grid-template-columns: 1fr; } }
 .datef { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; border: 1px dashed hsl(var(--border)); border-radius: var(--radius); }
 .datef input[type="date"] { width: 140px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
