@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Обращения к РСГ</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+  <div class="page-header">
+    <div>
+      <h1>Обращения к РСГ <span class="pin">📌</span></h1>
+      <p>Позиции, которые ИИван не подобрал: обращения МК и всё, что лежит у МК без обращения. РСГ может взять любую такую позицию и решить сам. Реестр общий для всех РСГ.</p>
+    </div>
+    <div class="seg" id="scope" data-src="новое: РСГ ↔ категории"><button data-s="all">Все</button><button data-s="mine">Мои категории</button></div>
+  </div>
+  <div id="ro"></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="filters"><label class="check" data-src="схема: contractors.is_vip_client"><input type="checkbox" id="fVip"> <span class="badge b-amber" style="font-weight:700">VIP</span> только VIP-клиенты</label></div>
+  <div class="split">
+    <div class="card list" id="list"></div>
+    <div class="card card-pad" id="detail"></div>
+  </div>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <div class="dlg-h" id="dlgH"></div>
+    <div class="dlg-b" id="dlgB"></div>
+    <div class="dlg-f">
+      <button class="btn" value="cancel" formnovalidate>Отмена</button>
+      <button class="btn primary" value="ok" id="dlgOk">Готово</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+<script>
+(function () {
+  const A = APP, D = A.D, u = A.user();
+  A.renderTopbar('rsg');
+  const st = A.load();
+  st.rsg = st.rsg || { tab: 'waiting', scope: 'all' };
+  const fVip = document.getElementById('fVip');
+  fVip.checked = !!st.rsg.vip;
+  fVip.onchange = () => { st.rsg.vip = fVip.checked; A.save(); selected = null; render(); };
+  const isRsg = u.role === 'estimator_lead';
+  let selected = new URLSearchParams(location.search).get('item');
+  let chosenProduct = null;
+
+  if (!A.canAct(u)) {
+    document.getElementById('ro').innerHTML = `<div class="note amber small" style="margin-bottom:12px">Вы смотрите как <b>${A.esc(u.name)}</b> (${A.esc(D.ROLES[u.role])}). Эта страница — рабочее место РСГ: у вашей роли её не будет в меню. Переключитесь на РСГ в шапке.</div>`;
+  }
+  const scopeEl = document.getElementById('scope');
+  if (!isRsg) scopeEl.style.display = 'none';
+  scopeEl.querySelectorAll('button').forEach((b) => b.onclick = () => { st.rsg.scope = b.dataset.s; A.save(); render(); });
+
+  const TABS = {
+    waiting: { label: 'Обращения МК', f: (a) => !!a && a.status === 'waiting' },
+    lane: { label: 'Лежат у МК без обращения', f: (a) => !a },
+    mine: { label: 'В работе у меня', f: (a) => !!a && ['taken', 'proposed'].includes(a.status) && a.rsgId === u.id },
+    work: { label: 'В работе у всех', f: (a) => !!a && ['taken', 'proposed'].includes(a.status) },
+    done: { label: 'Решённые', f: (a) => !!a && ['picked', 'accepted', 'returned', 'handed', 'refused'].includes(a.status) },
+  };
+
+  function all() {
+    const out = [];
+    Object.values(st.appeals).forEach((a) => {
+      if (a.status === 'withdrawn') return;
+      const q = A.quote(a.quoteId); const l = q.lines.find((x) => x.id === a.itemId);
+      if (isRsg && st.rsg.scope === 'mine' && !u.responsibleFor.includes(l.categoryId)) return;
+      if (st.rsg.vip && !q.vip) return;
+      out.push({ a, q, l });
+    });
+    // Позиции у МК без обращения — РСГ может взять их сам
+    D.QUOTES.forEach((q) => A.unmatchedLines(q).forEach((l) => {
+      const a = A.appeal(l.id);
+      if (a && a.status !== 'withdrawn') return;
+      if (isRsg && st.rsg.scope === 'mine' && !u.responsibleFor.includes(l.categoryId)) return;
+      if (st.rsg.vip && !q.vip) return;
+      out.push({ a: null, q, l });
+    }));
+    const ageOf = (x) => (x.a ? A.hoursSince(x.a) : x.l.laneHours);
+    // VIP-клиенты наверху
+    return out.sort((x, y) => (y.q.vip - x.q.vip) || (ageOf(y) - ageOf(x)));
+  }
+
+  function render() {
+    scopeEl.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.s === st.rsg.scope));
+    const items = all();
+    const tabs = document.getElementById('tabs');
+    tabs.innerHTML = Object.entries(TABS).map(([k, t]) => `<button data-t="${k}" class="${st.rsg.tab === k ? 'on' : ''}">${t.label} <span class="muted">${items.filter((x) => t.f(x.a)).length}</span></button>`).join('');
+    tabs.querySelectorAll('button').forEach((b) => b.onclick = () => { st.rsg.tab = b.dataset.t; A.save(); selected = null; render(); });
+
+    const list = items.filter((x) => TABS[st.rsg.tab].f(x.a));
+    if (selected && !items.find((x) => x.l.id === selected)) selected = null;
+    if (selected) { const s = items.find((x) => x.l.id === selected); if (s && !TABS[st.rsg.tab].f(s.a)) { st.rsg.tab = Object.keys(TABS).find((k) => TABS[k].f(s.a)) || st.rsg.tab; return render(); } }
+    if (!selected && list[0]) selected = list[0].l.id;
+
+    document.getElementById('list').innerHTML = list.length ? list.map(({ a, q, l }) => `
+      <div class="list-item ${l.id === selected ? 'on' : ''}" data-id="${l.id}">
+        <div class="t">${A.esc(l.raw)}</div>
+        <div class="small muted">${A.esc(A.cat(l.categoryId).name)} · ${l.qty} ${A.esc(l.unit)}</div>
+        <div class="small" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${a ? A.appealBadge(a) : A.badge('У МК, без обращения', 'gray')} ${A.reasonBadge(l.reason)} <span class="muted">${A.age(a ? A.hoursSince(a) : l.laneHours)}</span></div>
+        <div class="small muted">${A.vipBadge(q)} ${A.esc(q.number)} · ${A.esc(q.client)} · МК ${A.esc(A.userById(q.mkId).name)}</div>
+      </div>`).join('') : '<div class="empty">Здесь пусто</div>';
+    document.querySelectorAll('.list-item').forEach((el) => el.onclick = () => { selected = el.dataset.id; chosenProduct = null; render(); });
+    renderDetail(items.find((x) => x.l.id === selected));
+  }
+
+  function renderDetail(x) {
+    const el = document.getElementById('detail');
+    if (!x) { el.innerHTML = '<div class="empty">Выберите обращение слева</div>'; return; }
+    const { a, q, l } = x;
+    if (!a) return renderLaneDetail(el, q, l);
+    const rsg = a.rsgId ? A.userById(a.rsgId) : null;
+    const resp = A.responsibleRsg(l.categoryId);
+    const v = l.aiVariant;
+    const editable = A.canAct(u) && (a.status === 'taken' && a.rsgId === u.id);
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div><div style="font-size:18px;font-weight:700">${A.esc(l.raw)}</div>
+          <div class="muted">${l.qty} ${A.esc(l.unit)} · строка ${l.n} счёта <a href="quote.html?id=${q.id}#${l.id}">${A.esc(q.number)}</a></div></div>
+        <div>${A.appealBadge(a)}</div>
+      </div>
+
+      <div class="section"><h3>Счёт</h3><div class="kv">
+        <div class="k">Клиент</div><div>${A.vipBadge(q)} ${A.esc(q.client)} · ИНН ${A.esc(q.inn)}</div>
+        <div class="k">МК</div><div>${A.esc(A.userById(q.mkId).name)}</div>
+        <div class="k">Статус счёта</div><div>${A.esc(D.QUOTE_STATUS[q.status])} · готовность ${A.readiness(q)}%</div>
+        <div class="k">Категория</div><div data-src="схема: assignments.category_id">${A.esc(A.cat(l.categoryId).name)} · ответственный РСГ: ${resp ? A.esc(resp.name) : '—'}</div>
+        <div class="k">Взял</div><div>${rsg ? A.esc(rsg.name) : '<span class="muted">никто</span>'}</div>
+      </div></div>
+
+      <div class="section"><h3>Что пробовал ИИван</h3>
+        <div>${A.reasonBadge(l.reason)} <span class="small">${A.esc(D.REASONS[l.reason].label)}</span> <span class="small muted">· код ${A.esc(l.reason)}</span></div>
+        ${v ? `<div class="note small" style="margin-top:6px" data-src="схема: decision.variants">Вариант: <b>${A.esc(v.name)}</b> · ${A.esc(v.sku)} · ${A.money(v.price)} · уверенность ${Math.round(v.confidence * 100)}%</div>` : '<div class="small muted" style="margin-top:4px">Своего варианта у ИИвана нет.</div>'}
+        <div class="small muted" style="margin-top:4px">У МК до обращения: ${A.age(l.laneHours)}</div>
+      </div>
+
+      <div class="section"><h3>Обращение МК</h3>
+        ${a.source === 'rsg' ? `<div class="note small" data-src="новое: source=rsg">МК не обращался — РСГ взял позицию сам. МК получил уведомление.</div>` : ''}
+        <div class="note blue small" data-src="новое: обращение" ${a.source === 'rsg' ? 'hidden' : ''}><b>${A.esc(A.NEED[a.need])}</b>${a.comment ? `<div style="margin-top:4px">«${A.esc(a.comment)}»</div>` : ''}${a.file ? `<div style="margin-top:4px">📎 ${A.esc(a.file)}</div>` : ''}</div>
+      </div>
+
+      ${a.answer && a.answer.product ? `<div class="section"><h3>Ответ РСГ</h3><div class="note green small">${A.esc(a.answer.product.name)} · ${A.money(a.answer.product.price)}${a.answer.text ? ` — «${A.esc(a.answer.text)}»` : ''}</div></div>` : ''}
+      ${a.answer && !a.answer.product ? `<div class="section"><h3>Ответ РСГ</h3><div class="note small">«${A.esc(a.answer.text)}»</div></div>` : ''}
+
+      <div class="section" id="actions"></div>
+
+      <div class="section"><h3>История</h3><ul class="timeline small">${(a.history || []).map((h) => `<li>${A.esc(h.text)} <span class="muted">· ${A.ago(h.at ? (Date.now() - h.at) / 3600000 : h.hoursAgo)}</span></li>`).join('')}</ul></div>`;
+
+    const act = el.querySelector('#actions');
+    if (!A.canAct(u)) { act.innerHTML = ''; return; }
+    if (a.status === 'waiting') {
+      act.innerHTML = `<h3>Действия</h3><div class="actions"><button class="btn primary" id="take">Взять в работу</button></div><div class="small muted" style="margin-top:6px">Пока не взято, обращение видят все РСГ. После «Взять» остальные видят, кто разбирает.</div>`;
+      act.querySelector('#take').onclick = () => { a.status = 'taken'; a.rsgId = u.id; A.addHistory(a, `${u.name} взял в работу`); A.setAppeal(l.id, a); st.rsg.tab = 'mine'; A.save(); A.toast('Взято в работу'); render(); };
+      return;
+    }
+    if (a.status === 'taken' && !editable) { act.innerHTML = `<div class="note small">Разбирает ${A.esc(rsg.name)}. ${u.role === 'estimator_head' ? '<button class="btn sm" id="reassign">Забрать себе</button>' : ''}</div>`; const r = act.querySelector('#reassign'); if (r) r.onclick = () => { a.rsgId = u.id; A.addHistory(a, `${u.name} забрал себе`); A.setAppeal(l.id, a); render(); }; return; }
+    if (!editable) { act.innerHTML = ''; return; }
+
+    // Поиск товара + 5 действий
+    const cands = D.CATALOG.filter((p) => p.categoryId === l.categoryId);
+    act.innerHTML = `<h3>Подбор</h3>
+      <input class="input" id="search" placeholder="Поиск в каталоге: название, артикул" style="width:100%;margin-bottom:8px" value="${A.esc(l.raw.replace(/[()]/g, ''))}">
+      <div id="cands"></div>
+      <div class="actions" style="margin-top:10px">
+        <button class="btn primary" id="aPick" title="Есть в Nova: decide(complete) — «Подбор РСГ сразу в счёт»">Подобрать в счёт</button>
+        <button class="btn" id="aPropose" data-src="новое">Предложить замену МК</button>
+      </div>
+      <h3 style="margin-top:14px">Без подбора</h3>
+      <div class="actions">
+        <button class="btn" id="aReturn" title="Есть в Nova: decide(return)">Вернуть МК с указанием</button>
+        <button class="btn" id="aHand" title="Есть в Nova: decide(return, destination=estimator|queue) / category">Передать сметчику / в категорию</button>
+        <button class="btn danger" id="aRefuse" title="Есть в Nova: decide(refuse)">Не предложим</button>
+      </div>`;
+    function drawCands() {
+      const s = act.querySelector('#search').value.trim().toLowerCase();
+      const words = s.split(/\s+/).filter(Boolean);
+      // Ранжируем по числу совпавших слов, как поиск сметчика: точнее — выше
+      const score = (p) => words.filter((w) => `${p.name} ${p.sku}`.toLowerCase().includes(w)).length;
+      const found = cands.map((p) => ({ p, s: score(p) })).filter((x) => !words.length || x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.p);
+      act.querySelector('#cands').innerHTML = (found.length ? found : cands).slice(0, 6).map((p) => `
+        <div class="product-row ${chosenProduct && chosenProduct.id === p.id ? 'on' : ''}" data-p="${p.id}">
+          <div><div>${A.esc(p.name)}</div><div class="small muted">${A.esc(p.sku)} · ${p.stock ? `склад ${p.stock} шт` : 'под заказ'} · ${A.esc(p.term)}</div></div>
+          <div class="nowrap"><b>${A.money(p.price)}</b></div>
+        </div>`).join('');
+      act.querySelectorAll('.product-row').forEach((r) => r.onclick = () => { chosenProduct = D.CATALOG.find((p) => p.id === r.dataset.p); drawCands(); });
+    }
+    act.querySelector('#search').oninput = drawCands;
+    drawCands();
+
+    const needProduct = () => { if (!chosenProduct) { A.toast('Сначала выберите товар в списке'); return false; } return true; };
+    act.querySelector('#aPick').onclick = () => { if (!needProduct()) return; finish('picked', { product: chosenProduct, text: '' }, 'РСГ подобрал товар в счёт', 'Товар записан в счёт. МК увидит «Подобрал РСГ».'); };
+    act.querySelector('#aPropose').onclick = () => { if (!needProduct()) return; ask('Предложить замену МК', `<div class="note small">${A.esc(chosenProduct.name)} · ${A.money(chosenProduct.price)}</div><textarea class="input" name="t" placeholder="Почему эта замена подходит (увидит МК)"></textarea>`, (f) => finish('proposed', { product: chosenProduct, text: f.t.value.trim() }, 'РСГ предложил замену', 'Замена отправлена МК на подтверждение')); };
+    act.querySelector('#aReturn').onclick = () => ask('Вернуть МК с указанием', `<textarea class="input" name="t" required placeholder="Что уточнить у клиента или сделать МК"></textarea>`, (f) => finish('returned', { text: f.t.value.trim() || 'Нужно уточнение от клиента' }, 'РСГ вернул МК с указанием', 'Вернули МК'));
+    act.querySelector('#aHand').onclick = () => ask('Передать сметчику / в категорию', `<select class="select" name="c">${D.CATEGORIES.map((c) => `<option value="${c.id}" ${c.id === l.categoryId ? 'selected' : ''}>${A.esc(c.name)}</option>`).join('')}</select><label class="check"><input type="checkbox" name="syn" checked> Синоним заведён — сметчик подберёт стандартно</label><textarea class="input" name="t" placeholder="Комментарий сметчику"></textarea>`, (f) => finish('handed', { text: `Передано в очередь «${A.cat(f.c.value).name}»${f.syn.checked ? ', синоним заведён' : ''}${f.t.value.trim() ? '. ' + f.t.value.trim() : ''}` }, 'РСГ передал сметчику', 'Передано в очередь сметчиков'));
+    act.querySelector('#aRefuse').onclick = () => ask('Не предложим', `<select class="select" name="r"><option>Не наш профиль</option><option>Снят с производства, аналога нет</option><option>Нет поставщика</option><option>Нерентабельно</option></select><textarea class="input" name="t" placeholder="Пояснение для МК и клиента"></textarea><div class="small muted">Как сейчас в «Контроле РСГ»: перед отказом показываем, какие дубли этой строки затронет (refusal-preview).</div>`, (f) => finish('refused', { text: `Не предложим: ${f.r.value}${f.t.value.trim() ? '. ' + f.t.value.trim() : ''}` }, 'РСГ: «Не предложим»', 'Позиция закрыта отказом'));
+
+    function finish(status, answer, hist, msg) { a.status = status; a.answer = answer; A.addHistory(a, hist); A.setAppeal(l.id, a); chosenProduct = null; A.toast(msg); render(); }
+  }
+
+  // Позиция у МК без обращения: РСГ берёт сам
+  function renderLaneDetail(el, q, l) {
+    const resp = A.responsibleRsg(l.categoryId);
+    const v = l.aiVariant;
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div><div style="font-size:18px;font-weight:700">${A.esc(l.raw)}</div>
+          <div class="muted">${l.qty} ${A.esc(l.unit)} · строка ${l.n} счёта <a href="quote.html?id=${q.id}#${l.id}">${A.esc(q.number)}</a></div></div>
+        <div>${A.badge('У МК, без обращения', 'gray')}</div>
+      </div>
+      <div class="section"><h3>Счёт</h3><div class="kv">
+        <div class="k">Клиент</div><div>${A.vipBadge(q)} ${A.esc(q.client)} · ИНН ${A.esc(q.inn)}</div>
+        <div class="k">МК</div><div>${A.esc(A.userById(q.mkId).name)}</div>
+        <div class="k">Статус счёта</div><div>${A.esc(D.QUOTE_STATUS[q.status])} · готовность ${A.readiness(q)}%</div>
+        <div class="k">Категория</div><div>${A.esc(A.cat(l.categoryId).name)} · ответственный РСГ: ${resp ? A.esc(resp.name) : '—'}</div>
+      </div></div>
+      <div class="section"><h3>Что пробовал ИИван</h3>
+        <div>${A.reasonBadge(l.reason)} <span class="small">${A.esc(D.REASONS[l.reason].label)}</span> <span class="small muted">· код ${A.esc(l.reason)}</span></div>
+        ${v ? `<div class="note small" style="margin-top:6px">Вариант: <b>${A.esc(v.name)}</b> · ${A.esc(v.sku)} · ${A.money(v.price)} · уверенность ${Math.round(v.confidence * 100)}%</div>` : '<div class="small muted" style="margin-top:4px">Своего варианта у ИИвана нет.</div>'}
+        <div class="small" style="margin-top:4px;${l.laneHours >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">Лежит у МК ${A.age(l.laneHours)}</div>
+      </div>
+      <div class="section" id="laneAct"></div>`;
+    const box = el.querySelector('#laneAct');
+    if (!A.canAct(u)) { box.innerHTML = ''; return; }
+    box.innerHTML = `<h3>Решение РСГ</h3>
+      <div class="note small" style="margin-bottom:8px">МК не обращался. Вы можете взять позицию и решить её сами: подобрать в счёт, предложить замену, передать сметчику или отказать. МК получит уведомление, а результат увидит в строке счёта.</div>
+      <div class="actions"><button class="btn primary" id="takeLane" data-src="новое: РСГ берёт сам">Взять у МК и решить</button></div>`;
+    box.querySelector('#takeLane').onclick = () => {
+      const a = { itemId: l.id, quoteId: q.id, status: 'taken', source: 'rsg', need: 'pick', comment: '', at: Date.now(), by: u.id, rsgId: u.id, history: [] };
+      A.addHistory(a, `${u.name} взял позицию у МК сам`);
+      A.setAppeal(l.id, a); st.rsg.tab = 'mine'; A.save(); A.toast('Позиция у вас. МК получит уведомление.'); render();
+    };
+  }
+
+  // Мини-диалог действия
+  const dlg = document.getElementById('dlg'); let onOk = null;
+  function ask(title, body, cb) { document.getElementById('dlgH').textContent = title; document.getElementById('dlgB').innerHTML = body; onOk = cb; dlg.showModal(); }
+  dlg.addEventListener('close', () => { if (dlg.returnValue === 'ok' && onOk) onOk(document.getElementById('dlgForm')); onOk = null; });
+
+  render();
+})();
+</script>
+</body>
+</html>

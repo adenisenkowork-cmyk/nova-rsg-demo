@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Неподобранные позиции</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+  <div class="page-header">
+    <div>
+      <h1>Счета с неподобранными позициями <span class="pin" title="PageHeader: закрепить страницу">📌</span></h1>
+      <p id="subtitle"></p>
+    </div>
+    <div id="scopeBox"></div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div class="filters">
+    <input class="input" id="fSearch" placeholder="Счёт, клиент, ИНН, позиция" style="min-width:240px">
+    <select class="select" id="fGroup"><option value="">Все причины</option></select>
+    <select class="select" id="fCat"><option value="">Все категории</option></select>
+    <select class="select" id="fMk"><option value="">Все МК</option></select>
+    <select class="select" id="fAppeal">
+      <option value="">Обращения: все</option>
+      <option value="none">Без обращения</option>
+      <option value="open">Ждут ответа РСГ</option>
+      <option value="answered">Есть ответ РСГ</option>
+    </select>
+    <label class="check"><input type="checkbox" id="fOld"> у МК дольше 3 дней</label>
+    <label class="check" data-src="схема: contractors.is_vip_client"><input type="checkbox" id="fVip"> <span class="badge b-amber" style="font-weight:700">VIP</span> только VIP-клиенты</label>
+  </div>
+
+  <div id="view"></div>
+</main>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+<script>
+(function () {
+  const A = APP, D = A.D, u = A.user();
+  A.renderTopbar('registry');
+  const isRsg = u.role === 'estimator_lead';
+  const showCats = u.role !== 'communicator';
+  const st = A.load();
+  st.reg = st.reg || { tab: showCats && (isRsg || u.role === 'estimator_head') ? 'cats' : 'quotes', scope: 'all' };
+  if (!showCats) st.reg.tab = 'quotes';
+
+  // Подзаголовок = зона видимости
+  const zone = {
+    communicator: 'Ваши счета, где ИИван подобрал не всё. Отсюда можно открыть счёт и обратиться к РСГ по позиции.',
+    sales_head: `Счета МК вашего отдела (${D.DEPTS[u.dept]}). Только просмотр.`,
+    estimator_lead: 'Все счета компании с неподобранными позициями. Любую позицию можно взять у МК и решить — кнопка «Решить» на вкладке «По категориям».',
+    estimator_head: 'Все счета компании с неподобранными позициями.',
+  }[u.role];
+  document.getElementById('subtitle').textContent = zone;
+
+  if (isRsg) {
+    const box = document.getElementById('scopeBox');
+    box.innerHTML = `<div class="seg" data-src="новое: РСГ ↔ категории (responsible_user_id)"><button data-s="all">Все</button><button data-s="mine">Мои категории</button></div>`;
+    box.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.s === st.reg.scope); b.onclick = () => { st.reg.scope = b.dataset.s; A.save(); render(); box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); }; });
+  }
+
+  // Табы
+  const tabs = document.getElementById('tabs');
+  tabs.innerHTML = `<button data-t="quotes">По счетам</button>` + (showCats ? `<button data-t="cats">По категориям</button>` : '');
+  tabs.querySelectorAll('button').forEach((b) => { b.onclick = () => { st.reg.tab = b.dataset.t; A.save(); render(); }; });
+
+  // Фильтры
+  const fG = document.getElementById('fGroup'), fC = document.getElementById('fCat'), fM = document.getElementById('fMk');
+  Object.entries(D.REASON_GROUPS).forEach(([k, g]) => fG.insertAdjacentHTML('beforeend', `<option value="${k}">${A.esc(g.label)}</option>`));
+  D.CATEGORIES.forEach((c) => fC.insertAdjacentHTML('beforeend', `<option value="${c.id}">${A.esc(c.name)}</option>`));
+  D.USERS.filter((x) => x.role === 'communicator' && (u.role !== 'sales_head' || x.dept === u.dept)).forEach((m) => fM.insertAdjacentHTML('beforeend', `<option value="${m.id}">${A.esc(m.name)}</option>`));
+  if (u.role === 'communicator') fM.style.display = 'none';
+  ['fSearch', 'fGroup', 'fCat', 'fMk', 'fAppeal', 'fOld', 'fVip'].forEach((id) => document.getElementById(id).addEventListener('input', render));
+
+  function lineMatchesFilters(q, l) {
+    const s = document.getElementById('fSearch').value.trim().toLowerCase();
+    const g = fG.value, c = fC.value, m = fM.value, ap = document.getElementById('fAppeal').value, old = document.getElementById('fOld').checked;
+    const a = A.appeal(l.id);
+    if (g && D.REASONS[l.reason].group !== g) return false;
+    if (c && l.categoryId !== c) return false;
+    if (m && q.mkId !== m) return false;
+    if (ap === 'none' && a) return false;
+    if (ap === 'open' && !(a && A.OPEN_STATUSES.includes(a.status))) return false;
+    if (ap === 'answered' && !(a && !A.OPEN_STATUSES.includes(a.status))) return false;
+    if (old && l.laneHours < 72) return false;
+    if (document.getElementById('fVip').checked && !q.vip) return false;
+    if (isRsg && st.reg.scope === 'mine' && !u.responsibleFor.includes(l.categoryId)) return false;
+    if (s && !(`${q.number} ${q.client} ${q.inn} ${l.raw}`.toLowerCase().includes(s))) return false;
+    return true;
+  }
+
+  function rows() {
+    const out = [];
+    A.visibleQuotes(u, st.reg.scope).forEach((q) => {
+      const ls = A.unmatchedLines(q).filter((l) => lineMatchesFilters(q, l));
+      if (ls.length) out.push({ q, ls });
+    });
+    return out;
+  }
+
+  let vipItem = new Set();
+  function renderKpis(data) {
+    vipItem = new Set(data.filter((r) => r.q.vip).flatMap((r) => r.ls.map((l) => l.id)));
+    const items = data.flatMap((r) => r.ls);
+    const open = items.filter((l) => { const a = A.appeal(l.id); return a && A.OPEN_STATUSES.includes(a.status); }).length;
+    const avg = items.length ? items.reduce((s, l) => s + l.laneHours, 0) / items.length : 0;
+    const old = items.filter((l) => l.laneHours >= 72).length;
+    document.getElementById('kpis').innerHTML = `
+      <div class="card card-pad kpi"><div class="v">${data.length}</div><div class="l">счетов</div></div>
+      <div class="card card-pad kpi"><div class="v">${items.length}</div><div class="l">позиций не подобрано</div></div>
+      <div class="card card-pad kpi" data-src="новое: обращение МК"><div class="v">${open}</div><div class="l">ждут ответа РСГ</div></div>
+      <div class="card card-pad kpi" data-src="схема: communicator_lane_first_at"><div class="v">${A.age(avg)}</div><div class="l">в среднем у МК</div></div>
+      <div class="card card-pad kpi"><div class="v" style="color:hsl(var(--red))">${old}</div><div class="l">у МК дольше 3 дней</div></div>
+      <div class="card card-pad kpi" data-src="схема: contractors.is_vip_client"><div class="v" style="color:hsl(var(--amber))">${items.filter((l) => vipItem.has(l.id)).length}</div><div class="l">позиций VIP-клиентов</div></div>`;
+  }
+
+  function appealsSummary(ls) {
+    const cnt = {};
+    ls.forEach((l) => { const a = A.appeal(l.id); if (a) cnt[a.status] = (cnt[a.status] || 0) + 1; });
+    const keys = Object.keys(cnt);
+    if (!keys.length) return '<span class="muted small">—</span>';
+    return `<div class="chips">${keys.map((k) => A.badge(`${A.APPEAL_STATUS[k].label}: ${cnt[k]}`, A.APPEAL_STATUS[k].color)).join('')}</div>`;
+  }
+
+  function renderByQuotes(data) {
+    if (!data.length) return '<div class="card empty">Нет счетов под выбранные фильтры</div>';
+    // VIP-клиенты наверху, внутри — по самой старой позиции
+    data.sort((a, b) => (b.q.vip - a.q.vip) || (Math.max(...b.ls.map((l) => l.laneHours)) - Math.max(...a.ls.map((l) => l.laneHours))));
+    return `<div class="table-wrap"><table>
+      <thead><tr>
+        <th data-src="схема: sales_quotes.number">Счёт</th>
+        <th data-src="схема: client_id → фасад contractors">Клиент</th>
+        ${u.role !== 'communicator' ? '<th data-src="схема: communicator_id">МК</th>' : ''}
+        <th data-src="схема: sales_quote_status">Статус</th>
+        <th data-src="схема: processed_percentage">Готовность</th>
+        <th class="num" data-src="схема: pending_items / total_items">Не подобрано</th>
+        <th data-src="схема: sales_ai_estimator_decisions.reason → новое: группа">Почему ИИван не подобрал</th>
+        <th data-src="новое: обращение МК">Обращения к РСГ</th>
+        <th class="num" data-src="схема: communicator_lane_first_at">Самая старая у МК</th>
+        <th class="num" data-src="схема: total_amount">Сумма подобранного</th>
+      </tr></thead><tbody>
+      ${data.map(({ q, ls }) => {
+        const groups = {};
+        ls.forEach((l) => { const g = D.REASONS[l.reason].group; groups[g] = (groups[g] || 0) + 1; });
+        const maxH = Math.max(...ls.map((l) => l.laneHours));
+        const r = A.readiness(q);
+        return `<tr>
+          <td class="nowrap"><a href="quote.html?id=${q.id}">${A.esc(q.number)}</a></td>
+          <td>${A.vipBadge(q)} ${A.esc(q.client)}<div class="muted small">ИНН ${A.esc(q.inn)}</div></td>
+          ${u.role !== 'communicator' ? `<td class="nowrap">${A.esc(A.userById(q.mkId).name)}</td>` : ''}
+          <td>${A.badge(D.QUOTE_STATUS[q.status], q.status === 'draft' ? 'gray' : 'blue')}</td>
+          <td class="nowrap"><span class="bar"><i style="width:${r}%"></i></span>${r}%</td>
+          <td class="num"><b>${ls.length}</b> <span class="muted">из ${q.lines.length}</span></td>
+          <td><div class="chips">${Object.entries(groups).map(([g, n]) => A.badge(`${D.REASON_GROUPS[g].label}${n > 1 ? ' ×' + n : ''}`, D.REASON_GROUPS[g].color, D.REASON_GROUPS[g].hint)).join('')}</div></td>
+          <td>${appealsSummary(ls)}</td>
+          <td class="num nowrap" style="${maxH >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">${A.age(maxH)}</td>
+          <td class="num nowrap">${A.money(A.quoteAmount(q))}</td>
+        </tr>`;
+      }).join('')}
+      </tbody></table></div>`;
+  }
+
+  function renderByCats(data) {
+    const byCat = {};
+    data.forEach(({ q, ls }) => ls.forEach((l) => { (byCat[l.categoryId] = byCat[l.categoryId] || []).push({ q, l }); }));
+    const cats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length);
+    if (!cats.length) return '<div class="card empty">Нет позиций под выбранные фильтры</div>';
+    return cats.map((cid, idx) => {
+      const list = byCat[cid].sort((a, b) => (b.q.vip - a.q.vip) || (b.l.laneHours - a.l.laneHours));
+      const vipN = list.filter((x) => x.q.vip).length;
+      const c = A.cat(cid), resp = A.responsibleRsg(cid);
+      const quotes = new Set(list.map((x) => x.q.id)).size;
+      const open = list.filter((x) => { const a = A.appeal(x.l.id); return a && A.OPEN_STATUSES.includes(a.status); }).length;
+      const mine = isRsg && u.responsibleFor.includes(cid);
+      return `<details class="group card" ${idx < 2 || mine ? 'open' : ''}>
+        <summary>
+          <span class="caret">▸</span>
+          <b>${A.esc(c.name)}</b>
+          <span class="muted">${list.length} поз. · ${quotes} счет.</span>
+          ${open ? A.badge(`ждут РСГ: ${open}`, 'amber') : ''}
+          ${vipN ? `<span class="badge b-amber" style="font-weight:700">VIP: ${vipN}</span>` : ''}
+          <span class="spacer" style="flex:1"></span>
+          <span class="small muted" data-src="новое: РСГ ↔ категории">РСГ категории: ${resp ? A.esc(resp.name) : '—'}${mine ? ' (вы)' : ''}</span>
+        </summary>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Счёт</th><th>Клиент</th><th>МК</th><th>№</th><th>Позиция клиента</th><th class="num">Кол-во</th><th>Почему ИИван не подобрал</th><th class="num">У МК</th><th>Обращение</th><th></th></tr></thead>
+          <tbody>${list.map(({ q, l }) => {
+            const a = A.appeal(l.id);
+            const act = !A.canAct(u)
+              ? `<a class="btn sm" href="quote.html?id=${q.id}#${l.id}">Открыть</a>`
+              : a && A.OPEN_STATUSES.includes(a.status)
+                ? `<a class="btn sm" href="rsg.html?item=${l.id}">Разобрать</a>`
+                : `<a class="btn sm primary" href="rsg.html?item=${l.id}" title="Взять у МК и решить самому">Решить</a>`;
+            return `<tr>
+              <td class="nowrap"><a href="quote.html?id=${q.id}">${A.esc(q.number)}</a></td>
+              <td>${A.vipBadge(q)} ${A.esc(q.client)}</td>
+              <td class="nowrap">${A.esc(A.userById(q.mkId).name)}</td>
+              <td>${l.n}</td>
+              <td>${A.esc(l.raw)}</td>
+              <td class="num nowrap">${l.qty} ${A.esc(l.unit)}</td>
+              <td>${A.reasonBadge(l.reason)}<div class="small muted">${A.esc(D.REASONS[l.reason].label)}</div></td>
+              <td class="num nowrap" style="${l.laneHours >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">${A.age(l.laneHours)}</td>
+              <td>${a ? A.appealBadge(a) : '<span class="muted small">нет</span>'}</td>
+              <td>${act}</td>
+            </tr>`;
+          }).join('')}</tbody></table></div>
+      </details>`;
+    }).join('');
+  }
+
+  function render() {
+    tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === st.reg.tab));
+    const data = rows();
+    renderKpis(data);
+    document.getElementById('view').innerHTML = st.reg.tab === 'cats' ? renderByCats(data) : renderByQuotes(data);
+  }
+  render();
+})();
+</script>
+</body>
+</html>

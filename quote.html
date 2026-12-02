@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карточка счёта</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+  <div class="small" style="margin-bottom:6px"><a href="registry.html">← Неподобранные позиции</a></div>
+  <div class="page-header">
+    <div>
+      <h1 id="title"></h1>
+      <p id="meta"></p>
+    </div>
+    <div id="totals" style="text-align:right"></div>
+  </div>
+  <div id="notice"></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>№</th>
+        <th data-src="схема: sales_request_items">Запрос клиента</th>
+        <th>Подобранный товар</th>
+        <th class="num">Кол-во</th>
+        <th class="num">Цена</th>
+        <th class="num">Сумма</th>
+        <th data-src="схема: selection_source + новое: обращение">Кто подобрал / статус</th>
+      </tr></thead>
+      <tbody id="lines"></tbody>
+    </table>
+  </div>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <div class="dlg-h">Обратиться к РСГ</div>
+    <div class="dlg-b">
+      <div class="note small" id="dlgItem"></div>
+      <div>
+        <div class="small muted" style="margin-bottom:6px">Что нужно от РСГ</div>
+        <div style="display:grid;gap:6px" id="needs"></div>
+      </div>
+      <div>
+        <div class="small muted" style="margin-bottom:6px">Комментарий для РСГ</div>
+        <textarea class="input" name="comment" placeholder="Например: клиент ждёт до пятницы; у поставщика другой артикул; нужен аналог из наличия"></textarea>
+      </div>
+      <div>
+        <div class="small muted" style="margin-bottom:6px">Файл (спецификация, фото шильдика)</div>
+        <input type="file" name="file">
+      </div>
+      <div class="note blue small" id="dlgTo"></div>
+    </div>
+    <div class="dlg-f">
+      <button class="btn" value="cancel" formnovalidate>Отмена</button>
+      <button class="btn primary" value="ok" id="dlgOk">Отправить РСГ</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+<script>
+(function () {
+  const A = APP, D = A.D, u = A.user();
+  A.renderTopbar('quote');
+  const q = A.quote(new URLSearchParams(location.search).get('id')) || A.quote('q-scn');
+  document.title = `Счёт ${q.number}`;
+  const mk = A.userById(q.mkId);
+
+  function header() {
+    document.getElementById('title').innerHTML = `Счёт ${A.esc(q.number)} <span class="pin">📌</span>`;
+    const r = A.readiness(q);
+    document.getElementById('meta').innerHTML = `${A.vipBadge(q)} ${A.esc(q.client)} · ИНН ${A.esc(q.inn)} · МК: ${A.esc(mk.name)} · ${A.badge(D.QUOTE_STATUS[q.status], 'gray')}`;
+    const un = A.unmatchedLines(q).length;
+    document.getElementById('totals').innerHTML = `<div style="font-size:20px;font-weight:700">${A.money(A.quoteAmount(q))}</div>
+      <div class="small muted"><span class="bar"><i style="width:${r}%"></i></span>готовность ${r}% · не подобрано ${un} из ${q.lines.length}</div>`;
+    const n = document.getElementById('notice');
+    if (!A.canAppeal(u, q)) {
+      n.innerHTML = `<div class="note small" style="margin-bottom:12px">Вы смотрите как <b>${A.esc(u.name)}</b> (${A.esc(D.ROLES[u.role])}). ${A.canAct(u) ? 'Любую неподобранную строку вы можете взять у МК и решить сами — кнопка «Решить как РСГ».' : `Обратиться к РСГ может только МК счёта — ${A.esc(mk.name)}.`}</div>`;
+    } else n.innerHTML = '';
+  }
+
+  function whoBadge(st) {
+    if (st.by === 'ai') return A.badge('Подобрал ИИван', 'green');
+    if (st.by === 'estimator') return A.badge('Подобрал сметчик', 'gray');
+    if (st.by === 'rsg') return A.badge(st.appeal.status === 'accepted' ? 'Замена от РСГ, принята' : `Подобрал РСГ · ${A.userById(st.appeal.rsgId).name}`, 'green');
+    return '';
+  }
+
+  function appealBlock(l, a) {
+    const rsg = a.rsgId ? A.userById(a.rsgId) : null;
+    const mine = A.canAppeal(u, q);
+    let html = a.source === 'rsg' ? `<div class="small muted" style="margin-top:6px">МК не обращался — РСГ взял позицию сам</div>` : '';
+    html += `<div class="small" style="margin-top:6px">${A.appealBadge(a)} <span class="muted">${A.esc(A.NEED[a.need])} · ${A.ago(A.hoursSince(a))}${rsg ? ' · ' + A.esc(rsg.name) : ''}</span></div>`;
+    if (a.status === 'waiting') {
+      html += `<div class="small muted" style="margin-top:4px">РСГ ещё не взял. Отправку счёта это не блокирует.</div>`;
+      if (mine) html += `<div class="actions" style="margin-top:6px"><button class="btn sm" data-act="withdraw" data-id="${l.id}">Отозвать</button></div>`;
+    }
+    if (a.status === 'proposed') {
+      html += `<div class="note blue small" style="margin-top:6px"><b>Предложение РСГ:</b> ${A.esc(a.answer.product.name)} · ${A.esc(a.answer.product.sku)} · ${A.money(a.answer.product.price)} · ${A.esc(a.answer.product.term)}${a.answer.text ? `<div style="margin-top:4px">«${A.esc(a.answer.text)}»</div>` : ''}</div>`;
+      if (mine) html += `<div class="actions" style="margin-top:6px"><button class="btn sm primary" data-act="accept" data-id="${l.id}">Принять в счёт</button><button class="btn sm" data-act="decline" data-id="${l.id}">Не подходит</button></div>`;
+    }
+    if (a.status === 'returned') {
+      html += `<div class="note amber small" style="margin-top:6px"><b>РСГ вернул с указанием:</b> «${A.esc(a.answer.text)}»</div>`;
+      if (mine) html += `<div class="actions" style="margin-top:6px"><button class="btn sm" data-act="appeal" data-id="${l.id}">Обратиться снова</button></div>`;
+    }
+    if (a.status === 'handed') html += `<div class="small muted" style="margin-top:4px">«${A.esc(a.answer.text)}»</div>`;
+    if (a.status === 'refused') html += `<div class="note red small" style="margin-top:6px">${A.esc(a.answer.text)}</div>`;
+    return html;
+  }
+
+  function render() {
+    header();
+    document.getElementById('lines').innerHTML = q.lines.map((l) => {
+      const st = A.lineState(l);
+      const c = A.cat(l.categoryId);
+      if (st.matched) {
+        return `<tr id="${l.id}">
+          <td>${l.n}</td>
+          <td>${A.esc(l.raw)}<div class="small muted">${A.esc(c.name)}</div></td>
+          <td>${A.esc(st.product.name)}<div class="small muted">${A.esc(st.product.sku)}</div></td>
+          <td class="num nowrap">${l.qty} ${A.esc(l.unit)}</td>
+          <td class="num nowrap">${A.money(st.product.price)}</td>
+          <td class="num nowrap">${A.money(st.product.price * l.qty)}</td>
+          <td>${whoBadge(st)}</td></tr>`;
+      }
+      const a = st.appeal;
+      const canNew = A.canAppeal(u, q) && (!a || ['withdrawn', 'handed'].includes(a.status));
+      const v = l.aiVariant;
+      return `<tr id="${l.id}" class="${st.refused ? '' : 'unmatched'}">
+        <td>${l.n}</td>
+        <td>${A.esc(l.raw)}<div class="small muted">${A.esc(c.name)}</div></td>
+        <td colspan="4">
+          <div>${st.refused ? A.badge('Не предложим', 'red') : A.badge('ИИван не подобрал', 'amber')} ${A.reasonBadge(l.reason)}</div>
+          <div class="small" style="margin-top:4px" data-src="схема: decision.reason → decision-label.ts">${A.esc(D.REASONS[l.reason].label)} · <span class="muted" data-src="схема: communicator_lane_first_at">у вас ${A.age(l.laneHours)}</span></div>
+          ${v ? `<div class="small muted" style="margin-top:4px" data-src="схема: sales_ai_estimator_decisions.variants">Вариант ИИвана: ${A.esc(v.name)} · уверенность ${Math.round(v.confidence * 100)}%</div>` : ''}
+          ${a && a.status !== 'withdrawn' ? appealBlock(l, a) : ''}
+        </td>
+        <td>
+          <div class="actions">
+            ${canNew ? `<button class="btn sm primary" data-act="appeal" data-id="${l.id}" data-src="новое">Обратиться к РСГ</button>` : ''}
+            ${A.canAppeal(u, q) && !st.refused ? `<button class="btn sm" disabled title="Есть в Nova: ManualPickPanel">Подобрать сам</button>` : ''}
+            ${A.canAct(u) && !st.refused && (!a || ['withdrawn', 'returned'].includes(a.status)) ? `<a class="btn sm primary" href="rsg.html?item=${l.id}" data-src="новое">Решить как РСГ</a>` : ''}
+            ${A.canAct(u) && a && A.OPEN_STATUSES.includes(a.status) ? `<a class="btn sm" href="rsg.html?item=${l.id}">Открыть у РСГ</a>` : ''}
+          </div>
+        </td></tr>`;
+    }).join('');
+    document.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => act(b.dataset.act, b.dataset.id));
+    const h = location.hash.slice(1); if (h) { const r = document.getElementById(h); if (r) { r.scrollIntoView({ block: 'center' }); r.style.outline = '2px solid hsl(var(--blue))'; } }
+  }
+
+  // Диалог обращения
+  const dlg = document.getElementById('dlg');
+  function openAppeal(id) {
+    const l = q.lines.find((x) => x.id === id);
+    const resp = A.responsibleRsg(l.categoryId);
+    document.getElementById('dlgItem').innerHTML = `<b>Строка ${l.n}:</b> ${A.esc(l.raw)} — ${l.qty} ${A.esc(l.unit)}<br><span class="muted">ИИван: ${A.esc(D.REASONS[l.reason].label)}</span>`;
+    const def = { to_estimator_synonym: 'pick', low_confidence: 'check', unit_mismatch: 'check', supplier_wait_timeout: 'analog', no_term: 'analog' }[l.reason] || 'pick';
+    document.getElementById('needs').innerHTML = Object.entries(A.NEED).map(([k, t]) => `<label class="radio-card"><input type="radio" name="need" value="${k}" ${k === def ? 'checked' : ''} ${k === 'check' && !l.aiVariant ? 'disabled' : ''}> ${A.esc(t)}${k === 'check' && !l.aiVariant ? ' <span class="muted small">(у ИИвана нет варианта)</span>' : ''}</label>`).join('');
+    document.getElementById('dlgTo').innerHTML = `Обращение увидят все РСГ в реестре. Ответственный за категорию «${A.esc(A.cat(l.categoryId).name)}» — <b>${resp ? A.esc(resp.name) : 'не назначен'}</b>, ему придёт уведомление.`;
+    dlg.querySelector('textarea').value = '';
+    dlg.dataset.id = id;
+    dlg.showModal();
+  }
+  dlg.addEventListener('close', () => {
+    if (dlg.returnValue !== 'ok') return;
+    const f = document.getElementById('dlgForm');
+    const id = dlg.dataset.id;
+    const a = { itemId: id, quoteId: q.id, status: 'waiting', need: f.need.value, comment: f.comment.value.trim(), file: f.file.files[0] ? f.file.files[0].name : null, at: Date.now(), by: u.id, history: [] };
+    A.addHistory(a, 'МК обратился к РСГ');
+    A.setAppeal(id, a);
+    A.toast('Обращение отправлено РСГ. Статус будет виден в строке счёта.');
+    render();
+  });
+
+  function act(kind, id) {
+    const a = A.appeal(id);
+    if (kind === 'appeal') return openAppeal(id);
+    if (kind === 'withdraw') { a.status = 'withdrawn'; A.addHistory(a, 'МК отозвал обращение'); A.setAppeal(id, a); A.toast('Обращение отозвано'); }
+    if (kind === 'accept') { a.status = 'accepted'; A.addHistory(a, 'МК принял замену в счёт'); A.setAppeal(id, a); A.toast('Замена добавлена в счёт'); }
+    if (kind === 'decline') { a.status = a.rsgId ? 'taken' : 'waiting'; a.answer = null; A.addHistory(a, 'МК: замена не подходит — обратно РСГ'); A.setAppeal(id, a); A.toast('Вернули РСГ: замена не подходит'); }
+    render();
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
