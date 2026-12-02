@@ -3,41 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Неподобранные позиции</title>
+<title>Счета с неподобранными</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="nova.css">
 <script src="theme.js"></script>
 </head>
 <body>
 <main>
   <div class="page-header">
     <div>
-      <h1>Счета с неподобранными позициями <span class="pin" title="PageHeader: закрепить страницу">📌</span></h1>
+      <h1>Счета с неподобранными позициями</h1>
       <p id="subtitle"></p>
     </div>
     <div id="scopeBox"></div>
   </div>
 
   <div class="kpis" id="kpis"></div>
-
-  <div class="tabs" id="tabs"></div>
+  <div class="pills" id="views"></div>
 
   <div class="filters">
-    <input class="input" id="fSearch" placeholder="Счёт, клиент, ИНН, позиция" style="min-width:240px">
+    <div class="search">__SEARCH__<input class="input" id="fSearch" placeholder="Наименование, № счёта, клиент, ИНН" style="min-width:260px"></div>
     <select class="select" id="fGroup"><option value="">Все причины</option></select>
     <select class="select" id="fCat"><option value="">Все категории</option></select>
-    <select class="select" id="fMk"><option value="">Все МК</option></select>
-    <select class="select" id="fAppeal">
-      <option value="">Обращения: все</option>
-      <option value="none">Без обращения</option>
-      <option value="open">Ждут ответа РСГ</option>
-      <option value="answered">Есть ответ РСГ</option>
-    </select>
+    <select class="select" id="fMk"><option value="">Все коммуникаторы</option></select>
+    <select class="select" id="fAppeal"><option value="">Обращения: все</option><option value="none">Без обращения</option><option value="open">Ждут РСГ / в работе</option><option value="approval">На согласовании у РОП</option><option value="answered">Есть решение РСГ</option></select>
     <select class="select" id="fRsg" data-src="новое: rsg_taken_by"><option value="">РСГ в работе: все</option><option value="none">Никто не взял</option></select>
-    <label class="check"><input type="checkbox" id="fOld"> у МК дольше 3 дней</label>
     <div id="fDates"></div>
-    <label class="check" data-src="схема: contractors.is_vip_client"><input type="checkbox" id="fVip"> <span class="badge b-amber" style="font-weight:700">VIP</span> только VIP-клиенты</label>
+    <button type="button" class="toggle" id="fOld">У коммуникатора &gt; 3 дней</button>
+    <button type="button" class="toggle" id="fVip" data-src="как в Nova: «Только VIP» (ContractorsFilters)">__CROWN__Только VIP</button>
+    <span class="spacer" style="flex:1"></span>
+    <div class="colman" id="colman"></div>
   </div>
+  <div class="chips-row" id="chips"></div>
 
   <div id="view"></div>
 </main>
@@ -48,199 +46,204 @@
 (function () {
   const A = APP, D = A.D, u = A.user();
   A.renderTopbar('registry');
-  const isRsg = u.role === 'estimator_lead';
-  const showCats = u.role !== 'communicator';
-  const st = A.load();
-  st.reg = st.reg || { tab: showCats && (isRsg || u.role === 'estimator_head') ? 'cats' : 'quotes', scope: 'all' };
-  if (!showCats) st.reg.tab = 'quotes';
+  document.querySelector('.search').innerHTML = document.querySelector('.search').innerHTML.replace('__SEARCH__', A.ICON.search);
+  document.getElementById('fVip').innerHTML = document.getElementById('fVip').innerHTML.replace('__CROWN__', A.ICON.crown);
+  const isRsgLead = u.role === 'estimator_lead';
+  const showCats = !['communicator', 'procurement'].includes(u.role);
 
-  // Подзаголовок = зона видимости
-  const zone = {
-    communicator: 'Ваши счета, где ИИван подобрал не всё. Отсюда можно открыть счёт и обратиться к РСГ по позиции.',
-    sales_head: `Счета МК вашего отдела (${D.DEPTS[u.dept]}). Только просмотр.`,
-    estimator_lead: 'Все счета компании с неподобранными позициями и оплаченные, где товара нет у поставщика, — их видят все РСГ. Откройте счёт и предложите решение прямо в нём, не дожидаясь обращения МК.',
-    estimator_head: 'Все счета компании с неподобранными позициями. Решение можно предложить прямо в счёте.',
+  document.getElementById('subtitle').textContent = {
+    communicator: 'Ваши счета, где ИИван подобрал не всё, и оплаченные, где товара нет у поставщика.',
+    sales_head: 'Счета коммуникаторов вашего отдела. Вы согласуете изменения после оплаты.',
+    estimator_lead: 'Все счета компании — их видят все РСГ. Откройте позицию и решите её прямо в счёте, не дожидаясь обращения коммуникатора.',
+    estimator_head: 'Все счета компании. Решение можно предложить прямо в счёте.',
+    procurement: 'Оплаченные счета. Если поставщик не может поставить товар — отметьте «Нет у поставщика» в строке счёта.',
   }[u.role];
-  document.getElementById('subtitle').textContent = zone;
 
-  if (isRsg) {
+  // ── Состояние фильтров — в адресе страницы ──
+  const F = {
+    view: showCats ? A.urlGet('view', A.isRsg(u) ? 'cats' : 'quotes') : 'quotes',
+    scope: A.urlGet('scope', 'all'), q: A.urlGet('q'), grp: A.urlGet('grp'), cat: A.urlGet('cat'), mk: A.urlGet('mk'),
+    ap: A.urlGet('ap'), rsg: A.urlGet('rsg'), old: A.urlGet('old') === '1', vip: A.urlGet('vip') === '1',
+  };
+  const persist = () => A.urlSet({ view: F.view, scope: F.scope === 'all' ? '' : F.scope, q: F.q, grp: F.grp, cat: F.cat, mk: F.mk, ap: F.ap, rsg: F.rsg, old: F.old, vip: F.vip });
+
+  if (isRsgLead) {
     const box = document.getElementById('scopeBox');
-    box.innerHTML = `<div class="seg" data-src="новое: РСГ ↔ категории (responsible_user_id)"><button data-s="all">Все</button><button data-s="mine">Мои категории</button></div>`;
-    box.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.s === st.reg.scope); b.onclick = () => { st.reg.scope = b.dataset.s; A.save(); render(); box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); }; });
+    box.innerHTML = '<div class="seg" data-src="новое: РСГ ↔ категории"><button data-s="all">Все</button><button data-s="mine">Мои категории</button></div>';
+    box.querySelectorAll('button').forEach((b) => b.onclick = () => { F.scope = b.dataset.s; persist(); render(); });
   }
-
-  // Табы
-  const tabs = document.getElementById('tabs');
-  tabs.innerHTML = `<button data-t="quotes">По счетам</button>` + (showCats ? `<button data-t="cats">По категориям</button>` : '');
-  tabs.querySelectorAll('button').forEach((b) => { b.onclick = () => { st.reg.tab = b.dataset.t; A.save(); render(); }; });
-
-  // Фильтры
-  const fG = document.getElementById('fGroup'), fC = document.getElementById('fCat'), fM = document.getElementById('fMk');
+  const fG = document.getElementById('fGroup'), fC = document.getElementById('fCat'), fM = document.getElementById('fMk'), fR = document.getElementById('fRsg');
   Object.entries(D.REASON_GROUPS).forEach(([k, g]) => fG.insertAdjacentHTML('beforeend', `<option value="${k}">${A.esc(g.label)}</option>`));
   D.CATEGORIES.forEach((c) => fC.insertAdjacentHTML('beforeend', `<option value="${c.id}">${A.esc(c.name)}</option>`));
   D.USERS.filter((x) => x.role === 'communicator' && (u.role !== 'sales_head' || x.dept === u.dept)).forEach((m) => fM.insertAdjacentHTML('beforeend', `<option value="${m.id}">${A.esc(m.name)}</option>`));
+  D.USERS.filter((x) => A.isRsg(x)).forEach((r) => fR.insertAdjacentHTML('beforeend', `<option value="${r.id}">В работе у ${A.esc(A.shortName(r.name))}</option>`));
   if (u.role === 'communicator') fM.style.display = 'none';
-  const fR = document.getElementById('fRsg');
-  D.USERS.filter((x) => x.role === 'estimator_lead' || x.role === 'estimator_head').forEach((r) => fR.insertAdjacentHTML('beforeend', `<option value="${r.id}">В работе у ${A.esc(r.name)}</option>`));
-  ['fSearch', 'fGroup', 'fCat', 'fMk', 'fAppeal', 'fOld', 'fVip', 'fRsg'].forEach((id) => document.getElementById(id).addEventListener('input', render));
-  // Даты: счёта (sales_quotes.created_at), попадания к МК (communicator_lane_first_at), обращения (новое)
-  const dates = A.dateFilter(document.getElementById('fDates'), 'registry', [['quote', 'дате счёта'], ['lane', 'дате попадания к МК'], ['appeal', 'дате обращения к РСГ']], () => render());
+  const bindSel = (el, key) => { el.value = F[key]; el.onchange = () => { F[key] = el.value; persist(); render(); }; };
+  bindSel(fG, 'grp'); bindSel(fC, 'cat'); bindSel(fM, 'mk'); bindSel(document.getElementById('fAppeal'), 'ap'); bindSel(fR, 'rsg');
+  const fS = document.getElementById('fSearch'); fS.value = F.q; fS.oninput = () => { F.q = fS.value; persist(); render(); };
+  const tog = (id, key) => { const b = document.getElementById(id); b.onclick = () => { F[key] = !F[key]; persist(); render(); }; };
+  tog('fOld', 'old'); tog('fVip', 'vip');
+  const dates = A.dateRangeControl(document.getElementById('fDates'), [['quote', 'Дата счёта'], ['lane', 'У коммуникатора с'], ['appeal', 'Дата обращения к РСГ']], () => render());
   const dateHours = (field, q, l) => {
     if (field === 'quote') return q.createdHoursAgo;
-    if (field === 'lane') return l.laneHours;
+    if (field === 'lane') return A.sinceOf(l);
     const a = A.appeal(l.id); return a && a.status !== 'withdrawn' ? A.hoursSince(a) : null;
   };
 
-  function lineMatchesFilters(q, l) {
-    const s = document.getElementById('fSearch').value.trim().toLowerCase();
-    const g = fG.value, c = fC.value, m = fM.value, ap = document.getElementById('fAppeal').value, old = document.getElementById('fOld').checked;
-    const a = A.appeal(l.id);
-    if (g && D.REASONS[l.reason].group !== g) return false;
-    if (c && l.categoryId !== c) return false;
-    if (m && q.mkId !== m) return false;
-    if (ap === 'none' && a) return false;
-    if (ap === 'open' && !(a && A.OPEN_STATUSES.includes(a.status))) return false;
-    if (ap === 'answered' && !(a && !A.OPEN_STATUSES.includes(a.status))) return false;
-    if (old && l.laneHours < 72) return false;
-    if (document.getElementById('fVip').checked && !q.vip) return false;
-    if (fR.value === 'none' && A.inWorkRsg(a)) return false;
-    if (fR.value && fR.value !== 'none') { const r = A.inWorkRsg(a); if (!r || r.id !== fR.value) return false; }
-    const df = dates(); if (!A.inRange(df, dateHours(df.field, q, l))) return false;
-    if (isRsg && st.reg.scope === 'mine' && !u.responsibleFor.includes(l.categoryId)) return false;
-    if (s && !(`${q.number} ${q.client} ${q.inn} ${l.raw}`.toLowerCase().includes(s))) return false;
+  // ── Менеджер колонок (ColumnManager в Nova) ──
+  const COLS = [['number', 'Счёт'], ['date', 'Дата'], ['client', 'Клиент'], ['mk', 'Коммуникатор'], ['status', 'Статус'], ['progress', 'Прогресс'], ['unmatched', 'Не подобрано / нет у поставщика'], ['reasons', 'Почему ИИ не подобрал'], ['appeals', 'Обращения / РСГ'], ['since', 'У коммуникатора с'], ['sum', 'Сумма']];
+  let hidden = new Set(); try { hidden = new Set(JSON.parse(localStorage.getItem('rsgdemo.cols.registry') || '[]')); } catch (e) {}
+  if (u.role === 'communicator') hidden.add('mk');
+  const colman = document.getElementById('colman');
+  colman.innerHTML = `<button type="button" class="btn" data-k="open">${A.ICON.columns}Колонки</button><div class="pop" hidden>${COLS.map(([k, t]) => `<label><input type="checkbox" data-col="${k}" ${hidden.has(k) ? '' : 'checked'} ${k === 'number' ? 'disabled' : ''}> ${t}</label>`).join('')}</div>`;
+  colman.querySelector('[data-k="open"]').onclick = () => { const p = colman.querySelector('.pop'); p.hidden = !p.hidden; };
+  document.addEventListener('click', (e) => { if (!colman.contains(e.target)) colman.querySelector('.pop').hidden = true; });
+  colman.querySelectorAll('[data-col]').forEach((c) => c.onchange = () => { c.checked ? hidden.delete(c.dataset.col) : hidden.add(c.dataset.col); try { localStorage.setItem('rsgdemo.cols.registry', JSON.stringify([...hidden])); } catch (e) {} render(); });
+  const vis = (k) => !hidden.has(k);
+
+  function lineOk(q, l) {
+    const a = A.appeal(l.id), r = A.reasonOf(l);
+    if (F.grp && D.REASONS[r].group !== F.grp) return false;
+    if (F.cat && l.categoryId !== F.cat) return false;
+    if (F.mk && q.mkId !== F.mk) return false;
+    if (F.ap === 'none' && a && a.status !== 'withdrawn') return false;
+    if (F.ap === 'open' && !(a && ['waiting', 'taken', 'proposed'].includes(a.status))) return false;
+    if (F.ap === 'approval' && !(a && ['on_approval', 'approved'].includes(a.status))) return false;
+    if (F.ap === 'answered' && !(a && A.decisionText(a))) return false;
+    if (F.rsg === 'none' && A.holderOf(a)) return false;
+    if (F.rsg && F.rsg !== 'none') { const h = A.holderOf(a); if (!h || h.id !== F.rsg) return false; }
+    if (F.old && A.sinceOf(l) < 72) return false;
+    if (F.vip && !q.vip) return false;
+    if (isRsgLead && F.scope === 'mine' && !u.responsibleFor.includes(l.categoryId)) return false;
+    const df = dates.get(); if (!A.inRange(df, dateHours(df.field, q, l))) return false;
+    if (F.q && !`${q.number} ${q.client} ${q.inn} ${l.raw}`.toLowerCase().includes(F.q.toLowerCase())) return false;
     return true;
   }
-
+  const anyLineFilter = () => F.grp || F.cat || F.ap || F.rsg || F.old || dates.get().from || dates.get().to;
   function rows() {
     const out = [];
-    A.visibleQuotes(u, st.reg.scope).forEach((q) => {
-      const ls = A.issueLines(q).filter((l) => lineMatchesFilters(q, l));
-      if (ls.length) out.push({ q, ls });
+    A.visibleQuotes(u, F.scope).forEach((q) => {
+      const ls = A.issueLines(q).filter((l) => lineOk(q, l));
+      const quoteOk = (!F.mk || q.mkId === F.mk) && (!F.vip || q.vip) && (!F.q || `${q.number} ${q.client} ${q.inn}`.toLowerCase().includes(F.q.toLowerCase()));
+      if (ls.length || (u.role === 'procurement' && quoteOk && !anyLineFilter())) out.push({ q, ls });
     });
     return out;
   }
 
-  let vipItem = new Set();
-  function renderKpis(data) {
-    vipItem = new Set(data.filter((r) => r.q.vip).flatMap((r) => r.ls.map((l) => l.id)));
-    const items = data.flatMap((r) => r.ls);
-    const open = items.filter((l) => { const a = A.appeal(l.id); return a && A.OPEN_STATUSES.includes(a.status); }).length;
-    const avg = items.length ? items.reduce((s, l) => s + l.laneHours, 0) / items.length : 0;
-    const old = items.filter((l) => l.laneHours >= 72).length;
-    document.getElementById('kpis').innerHTML = `
-      <div class="card card-pad kpi"><div class="v">${data.length}</div><div class="l">счетов</div></div>
-      <div class="card card-pad kpi"><div class="v">${items.length}</div><div class="l">позиций не подобрано</div></div>
-      <div class="card card-pad kpi" data-src="новое: обращение МК"><div class="v">${open}</div><div class="l">ждут ответа РСГ</div></div>
-      <div class="card card-pad kpi" data-src="схема: communicator_lane_first_at"><div class="v">${A.age(avg)}</div><div class="l">в среднем у МК</div></div>
-      <div class="card card-pad kpi"><div class="v" style="color:hsl(var(--red))">${old}</div><div class="l">у МК дольше 3 дней</div></div>
-      <div class="card card-pad kpi" data-src="схема: contractors.is_vip_client"><div class="v" style="color:hsl(var(--amber))">${items.filter((l) => vipItem.has(l.id)).length}</div><div class="l">позиций VIP-клиентов</div></div>`;
+  function cellAppeal(l) {
+    const a = A.appeal(l.id), h = A.holderLine(a), flow = A.lineFlow(l);
+    if (h) return h;
+    if (a && A.decisionText(a) && a.rsgId) return `${A.appealBadge(a)}<div class="small muted">${A.esc(A.shortName(A.userById(a.rsgId).name))}</div>`;
+    if (a && a.status !== 'withdrawn') return A.appealBadge(a);
+    if (flow.blocked) return A.badge(flow.label, flow.color, flow.hint);
+    return '<span class="muted small">—</span>';
   }
-
   function appealsSummary(ls) {
-    const cnt = {};
-    ls.forEach((l) => { const a = A.appeal(l.id); if (a) cnt[a.status] = (cnt[a.status] || 0) + 1; });
+    const names = new Set(), cnt = {};
+    ls.forEach((l) => { const a = A.appeal(l.id); if (!a || a.status === 'withdrawn') return; cnt[a.status] = (cnt[a.status] || 0) + 1; const h = A.holderOf(a); if (h) names.add(A.shortName(h.name)); });
     const keys = Object.keys(cnt);
     if (!keys.length) return '<span class="muted small">—</span>';
-    return `<div class="chips">${keys.map((k) => A.badge(`${A.APPEAL_STATUS[k].label}: ${cnt[k]}`, A.APPEAL_STATUS[k].color)).join('')}</div>`;
+    return `<div class="chips">${keys.map((k) => A.badge(`${A.APPEAL_STATUS[k].label}: ${cnt[k]}`, A.APPEAL_STATUS[k].color)).join('')}</div>${names.size ? `<div class="holder" style="margin-top:4px">РСГ: <b>${[...names].map(A.esc).join(', ')}</b></div>` : ''}`;
   }
 
-  function inWorkNames(ls) {
-    const names = [...new Set(ls.map((l) => A.inWorkRsg(A.appeal(l.id))).filter(Boolean).map((r) => r.name))];
-    return names.length ? `<div class="small" style="margin-top:4px" data-src="новое: rsg_taken_by">В работе у РСГ: <b>${names.map(A.esc).join(', ')}</b></div>` : '';
+  function renderKpis(data) {
+    const items = data.flatMap((r) => r.ls);
+    const open = items.filter((l) => { const a = A.appeal(l.id); return a && ['waiting', 'taken', 'proposed'].includes(a.status); }).length;
+    const avg = items.length ? items.reduce((s, l) => s + A.sinceOf(l), 0) / items.length : 0;
+    const old = items.filter((l) => A.sinceOf(l) >= 72).length;
+    const out = items.filter((l) => A.mark(l.id)).length;
+    document.getElementById('kpis').innerHTML = `
+      <div class="card kpi"><div class="v">${data.length}</div><div class="l">счетов</div></div>
+      <div class="card kpi"><div class="v">${items.length - out}</div><div class="l">позиций не подобрано</div></div>
+      <div class="card kpi"><div class="v" style="color:hsl(var(--red))">${out}</div><div class="l">нет у поставщика (оплачены)</div></div>
+      <div class="card kpi" data-src="новое: обращение"><div class="v">${open}</div><div class="l">у РСГ: ждут и в работе</div></div>
+      <div class="card kpi"><div class="v">${A.age(avg)}</div><div class="l">в среднем у коммуникатора</div></div>
+      <div class="card kpi"><div class="v" style="color:hsl(var(--red))">${old}</div><div class="l">дольше 3 дней</div></div>`;
   }
+
   function renderByQuotes(data) {
-    if (!data.length) return '<div class="card empty">Нет счетов под выбранные фильтры</div>';
-    // VIP-клиенты наверху, внутри — по самой старой позиции
-    data.sort((a, b) => (b.q.vip - a.q.vip) || (Math.max(...b.ls.map((l) => l.laneHours)) - Math.max(...a.ls.map((l) => l.laneHours))));
-    return `<div class="table-wrap"><table>
-      <thead><tr>
-        <th data-src="схема: sales_quotes.number">Счёт</th>
-        <th data-src="схема: client_id → фасад contractors">Клиент</th>
-        ${u.role !== 'communicator' ? '<th data-src="схема: communicator_id">МК</th>' : ''}
-        <th class="nowrap" data-src="схема: sales_quotes.created_at">Дата счёта</th>
-        <th data-src="схема: sales_quote_status">Статус</th>
-        <th data-src="схема: processed_percentage">Готовность</th>
-        <th class="num" data-src="схема: pending_items / total_items">Не подобрано / нет у поставщика</th>
-        <th data-src="схема: sales_ai_estimator_decisions.reason → новое: группа">Почему ИИван не подобрал</th>
-        <th data-src="новое: обращение МК">Обращения к РСГ / у кого в работе</th>
-        <th class="num" data-src="схема: communicator_lane_first_at">Самая старая у МК</th>
-        <th class="num" data-src="схема: total_amount">Сумма подобранного</th>
-      </tr></thead><tbody>
-      ${data.map(({ q, ls }) => {
-        const groups = {};
-        ls.forEach((l) => { const g = D.REASONS[l.reason].group; groups[g] = (groups[g] || 0) + 1; });
-        const maxH = Math.max(...ls.map((l) => l.laneHours));
-        const r = A.readiness(q);
-        return `<tr>
-          <td class="nowrap"><a href="quote.html?id=${q.id}">${A.esc(q.number)}</a></td>
-          <td>${A.vipBadge(q)} ${A.esc(q.client)}<div class="muted small">ИНН ${A.esc(q.inn)}</div></td>
-          ${u.role !== 'communicator' ? `<td class="nowrap">${A.esc(A.userById(q.mkId).name)}</td>` : ''}
-          <td class="nowrap">${A.fmtDay(q.createdHoursAgo)}</td>
-          <td>${A.badge(D.QUOTE_STATUS[q.status], q.status === 'draft' ? 'gray' : q.status === 'paid' ? 'green' : 'blue')}</td>
-          <td class="nowrap"><span class="bar"><i style="width:${r}%"></i></span>${r}%</td>
-          <td class="num">${(() => { const out = ls.filter((l) => l.supplierOut).length; const un = ls.length - out; return `${un ? `<b>${un}</b> <span class="muted">из ${q.lines.length}</span>` : ''}${out ? `<div>${A.badge(`нет у поставщика: ${out}`, 'red')}</div>` : ''}`; })()}</td>
-          <td><div class="chips">${Object.entries(groups).map(([g, n]) => A.badge(`${D.REASON_GROUPS[g].label}${n > 1 ? ' ×' + n : ''}`, D.REASON_GROUPS[g].color, D.REASON_GROUPS[g].hint)).join('')}</div></td>
-          <td>${appealsSummary(ls)}${inWorkNames(ls)}</td>
-          <td class="num nowrap" style="${maxH >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">${A.age(maxH)}<div class="small muted" style="font-weight:400">с ${A.fmtDate(maxH)}</div></td>
-          <td class="num nowrap">${A.money(A.quoteAmount(q))}</td>
-        </tr>`;
-      }).join('')}
-      </tbody></table></div>`;
+    if (!data.length) return '<div class="card empty">По выбранному отбору позиций нет</div>';
+    data.sort((a, b) => (b.q.vip - a.q.vip) || (Math.max(0, ...b.ls.map(A.sinceOf)) - Math.max(0, ...a.ls.map(A.sinceOf))));
+    const th = COLS.filter(([k]) => vis(k)).map(([k, t]) => `<th class="${['unmatched', 'since', 'sum'].includes(k) ? 'num' : ''}">${t}</th>`).join('');
+    return `<div class="table-wrap"><table><thead><tr>${th}</tr></thead><tbody>${data.map(({ q, ls }) => {
+      const groups = {}; ls.forEach((l) => { const g = D.REASONS[A.reasonOf(l)].group; groups[g] = (groups[g] || 0) + 1; });
+      const maxH = ls.length ? Math.max(...ls.map(A.sinceOf)) : null, r = A.readiness(q);
+      const out = ls.filter((l) => A.mark(l.id)).length, un = ls.length - out;
+      const cells = {
+        number: `<td class="nowrap"><a href="quote.html?id=${q.id}">${A.esc(q.number)}</a></td>`,
+        date: `<td class="nowrap">${A.fmtDay(q.createdHoursAgo)}</td>`,
+        client: `<td>${A.vipBadge(q)} ${A.esc(q.client)}<div class="muted small">ИНН ${A.esc(q.inn)}</div></td>`,
+        mk: `<td class="nowrap">${A.esc(A.shortName(A.userById(q.mkId).name))}</td>`,
+        status: `<td>${A.quoteStatusBadge(q)}</td>`,
+        progress: `<td class="nowrap"><span class="bar"><i style="width:${r}%"></i></span>${r}%</td>`,
+        unmatched: `<td class="num">${un ? `<b>${un}</b> <span class="muted">из ${q.lines.length}</span>` : ''}${out ? `<div>${A.badge(`нет у поставщика: ${out}`, 'red')}</div>` : ''}${!ls.length ? '<span class="muted">—</span>' : ''}</td>`,
+        reasons: `<td><div class="chips">${Object.entries(groups).map(([g, n]) => A.badge(`${D.REASON_GROUPS[g].label}${n > 1 ? ' ×' + n : ''}`, D.REASON_GROUPS[g].color, D.REASON_GROUPS[g].hint)).join('')}</div></td>`,
+        appeals: `<td>${appealsSummary(ls)}</td>`,
+        since: `<td class="num nowrap" style="${maxH >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">${maxH == null ? '—' : `${A.fmtShort(maxH)}<div class="small muted" style="font-weight:400">${A.age(maxH)}</div>`}</td>`,
+        sum: `<td class="num nowrap">${A.money(A.quoteAmount(q))}</td>`,
+      };
+      return `<tr>${COLS.filter(([k]) => vis(k)).map(([k]) => cells[k]).join('')}</tr>`;
+    }).join('')}</tbody></table></div>`;
   }
 
   function renderByCats(data) {
     const byCat = {};
     data.forEach(({ q, ls }) => ls.forEach((l) => { (byCat[l.categoryId] = byCat[l.categoryId] || []).push({ q, l }); }));
     const cats = Object.keys(byCat).sort((a, b) => byCat[b].length - byCat[a].length);
-    if (!cats.length) return '<div class="card empty">Нет позиций под выбранные фильтры</div>';
+    if (!cats.length) return '<div class="card empty">По выбранному отбору позиций нет</div>';
     return cats.map((cid, idx) => {
-      const list = byCat[cid].sort((a, b) => (b.q.vip - a.q.vip) || (b.l.laneHours - a.l.laneHours));
-      const vipN = list.filter((x) => x.q.vip).length;
-      const c = A.cat(cid), resp = A.responsibleRsg(cid);
-      const quotes = new Set(list.map((x) => x.q.id)).size;
-      const open = list.filter((x) => { const a = A.appeal(x.l.id); return a && A.OPEN_STATUSES.includes(a.status); }).length;
-      const mine = isRsg && u.responsibleFor.includes(cid);
+      const list = byCat[cid].sort((a, b) => (b.q.vip - a.q.vip) || (A.sinceOf(b.l) - A.sinceOf(a.l)));
+      const c = A.cat(cid), resp = A.responsibleRsg(cid), mine = isRsgLead && u.responsibleFor.includes(cid);
+      const quotes = new Set(list.map((x) => x.q.id)).size, vipN = list.filter((x) => x.q.vip).length;
+      const open = list.filter((x) => { const a = A.appeal(x.l.id); return a && ['waiting', 'taken', 'proposed'].includes(a.status); }).length;
       return `<details class="group card" ${idx < 2 || mine ? 'open' : ''}>
-        <summary>
-          <span class="caret">▸</span>
-          <b>${A.esc(c.name)}</b>
-          <span class="muted">${list.length} поз. · ${quotes} счет.</span>
-          ${open ? A.badge(`ждут РСГ: ${open}`, 'amber') : ''}
-          ${vipN ? `<span class="badge b-amber" style="font-weight:700">VIP: ${vipN}</span>` : ''}
-          <span class="spacer" style="flex:1"></span>
-          <span class="small muted" data-src="новое: РСГ ↔ категории">РСГ категории: ${resp ? A.esc(resp.name) : '—'}${mine ? ' (вы)' : ''}</span>
-        </summary>
+        <summary><span class="caret">▸</span><b>${A.esc(c.name)}</b><span class="muted">${list.length} поз. · ${quotes} счет.</span>
+          ${open ? A.badge(`у РСГ: ${open}`, 'amber') : ''}${vipN ? `<span class="badge b-violet vip">${A.ICON.crown}VIP: ${vipN}</span>` : ''}
+          <span style="flex:1"></span><span class="small muted" data-src="новое: РСГ ↔ категории">РСГ категории: ${resp ? A.esc(A.shortName(resp.name)) : '—'}${mine ? ' (вы)' : ''}</span></summary>
         <div class="table-wrap"><table>
-          <thead><tr><th>Счёт</th><th>Клиент</th><th>МК</th><th>№</th><th>Позиция клиента</th><th class="num">Кол-во</th><th>Почему ИИван не подобрал</th><th class="num">У МК</th><th>Обращение / у кого в работе</th><th></th></tr></thead>
+          <thead><tr><th>Счёт</th><th>Клиент</th><th>Коммуникатор</th><th>№</th><th>Наименование</th><th class="num">Кол-во</th><th>Почему ИИ не подобрал</th><th class="num">У коммуникатора с</th><th>Обращение / РСГ</th><th></th></tr></thead>
           <tbody>${list.map(({ q, l }) => {
-            const a = A.appeal(l.id);
-            const act = !A.canAct(u)
-              ? `<a class="btn sm" href="quote.html?id=${q.id}#${l.id}">Открыть</a>`
-              : a && A.OPEN_STATUSES.includes(a.status)
-                ? `<a class="btn sm" href="rsg.html?item=${l.id}">Разобрать</a>`
-                : `<a class="btn sm primary" href="quote.html?id=${q.id}&solve=${l.id}#${l.id}" title="Открыть счёт и предложить решение в нём">Решить в счёте</a>`;
+            const r = A.reasonOf(l), since = A.sinceOf(l);
+            const { allowed } = A.allowedActions(u, q, l);
+            const solve = allowed.includes('take') || allowed.includes('solve') || allowed.includes('grab');
             return `<tr>
               <td class="nowrap"><a href="quote.html?id=${q.id}">${A.esc(q.number)}</a></td>
               <td>${A.vipBadge(q)} ${A.esc(q.client)}</td>
-              <td class="nowrap">${A.esc(A.userById(q.mkId).name)}</td>
+              <td class="nowrap">${A.esc(A.shortName(A.userById(q.mkId).name))}</td>
               <td>${l.n}</td>
-              <td>${A.esc(l.raw)}</td>
+              <td>${A.esc(A.mark(l.id) ? l.matched.name : l.raw)}</td>
               <td class="num nowrap">${l.qty} ${A.esc(l.unit)}</td>
-              <td>${A.reasonBadge(l.reason)}<div class="small muted">${A.esc(D.REASONS[l.reason].label)}</div></td>
-              <td class="num nowrap" style="${l.laneHours >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">${A.age(l.laneHours)}<div class="small muted" style="font-weight:400">с ${A.fmtDate(l.laneHours)}</div></td>
-              <td>${a ? (A.workBadge(a) || A.appealBadge(a)) : (A.flowBadge(l) || '<span class="muted small">нет</span>')}</td>
-              <td>${act}</td>
+              <td>${A.reasonBadge(r)}<div class="small muted">${A.esc(D.REASONS[r].label)}</div></td>
+              <td class="num nowrap" style="${since >= 72 ? 'color:hsl(var(--red));font-weight:600' : ''}">${A.fmtShort(since)}<div class="small muted" style="font-weight:400">${A.age(since)}</div></td>
+              <td>${cellAppeal(l)}</td>
+              <td><a class="btn sm ${solve ? 'primary' : ''}" href="quote.html?id=${q.id}&open=${l.id}#${l.id}">${solve ? 'Решить в счёте' : 'Открыть'}</a></td>
             </tr>`;
-          }).join('')}</tbody></table></div>
-      </details>`;
+          }).join('')}</tbody></table></div></details>`;
     }).join('');
   }
 
   function render() {
-    tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === st.reg.tab));
+    const views = document.getElementById('views');
+    views.innerHTML = `<button data-v="quotes" class="${F.view === 'quotes' ? 'on' : ''}">По счетам</button>${showCats ? `<button data-v="cats" class="${F.view === 'cats' ? 'on' : ''}">По категориям</button>` : ''}`;
+    views.querySelectorAll('button').forEach((b) => b.onclick = () => { F.view = b.dataset.v; persist(); render(); });
+    document.querySelectorAll('#scopeBox button').forEach((b) => b.classList.toggle('on', b.dataset.s === F.scope));
+    document.getElementById('fOld').classList.toggle('on', F.old); document.getElementById('fOld').classList.toggle('amber', F.old);
+    document.getElementById('fVip').classList.toggle('on', F.vip);
+    const opt = (sel, v) => (sel.querySelector(`option[value="${v}"]`) || {}).textContent;
+    A.chipsRow(document.getElementById('chips'), [
+      F.q && { text: `Поиск: ${F.q}`, clear: () => { F.q = ''; fS.value = ''; persist(); render(); } },
+      F.grp && { text: opt(fG, F.grp), clear: () => { F.grp = ''; fG.value = ''; persist(); render(); } },
+      F.cat && { text: opt(fC, F.cat), clear: () => { F.cat = ''; fC.value = ''; persist(); render(); } },
+      F.mk && { text: opt(fM, F.mk), clear: () => { F.mk = ''; fM.value = ''; persist(); render(); } },
+      F.ap && { text: opt(document.getElementById('fAppeal'), F.ap), clear: () => { F.ap = ''; document.getElementById('fAppeal').value = ''; persist(); render(); } },
+      F.rsg && { text: opt(fR, F.rsg), clear: () => { F.rsg = ''; fR.value = ''; persist(); render(); } },
+      F.old && { text: 'У коммуникатора > 3 дней', clear: () => { F.old = false; persist(); render(); } },
+      F.vip && { text: 'Только VIP', clear: () => { F.vip = false; persist(); render(); } },
+      dates.chip(),
+    ], () => { location.href = `registry.html${F.view !== 'quotes' ? `?view=${F.view}` : ''}`; });
     const data = rows();
     renderKpis(data);
-    document.getElementById('view').innerHTML = st.reg.tab === 'cats' ? renderByCats(data) : renderByQuotes(data);
+    document.getElementById('view').innerHTML = F.view === 'cats' ? renderByCats(data) : renderByQuotes(data);
   }
   render();
 })();

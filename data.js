@@ -5,6 +5,7 @@
     sales_head: 'Руководитель отдела продаж (РОП)',
     estimator_lead: 'Руководитель сметной группы (РСГ)',
     estimator_head: 'Руководитель сметного отдела (РСО)',
+    procurement: 'Снабжение',
   };
 
   // ── Категории (реальные названия категорий Nova) ──
@@ -37,23 +38,24 @@
     { id: 'rsg2', name: 'Захарова Наталья', role: 'estimator_lead', responsibleFor: ['c4', 'c5', 'c6'] },
     { id: 'rsg3', name: 'Медведев Павел', role: 'estimator_lead', responsibleFor: ['c7', 'c8', 'c9', 'c10', 'c12'] },
     { id: 'rso1', name: 'Кравец Ольга', role: 'estimator_head' },
+    { id: 'snab1', name: 'Тихонов Андрей', role: 'procurement' },
   ];
   const DEPTS = { d1: 'Отдел продаж 1', d2: 'Отдел продаж 2' };
 
   const REASONS = {
     to_estimator_synonym: { label: 'нужен синоним (заглушка)', group: 'card', w: 126 },
     to_estimator_supplier_cabinet: { label: 'нужен кабинет поставщика', group: 'supplier', w: 80 },
-    supplier_answer_unused: { label: 'поставщик ответил, цену из ответа взять нельзя', group: 'supplier', w: 29 },
-    supplier_wait_timeout: { label: 'поставщик не ответил в срок', group: 'wait', w: 21 },
-    no_term: { label: 'нет срока поставки', group: 'wait', w: 12 },
+    supplier_answer_unused: { label: 'поставщик ответил, цену из ответа взять нельзя — позиция сметчику', group: 'supplier', w: 29 },
+    supplier_wait_timeout: { label: 'поставщик не ответил в срок — позиция сметчику', group: 'wait', w: 21 },
+    no_term: { label: 'нет срока поставки — позиция сметчику', group: 'wait', w: 12 },
     to_estimator_assembly: { label: 'клиенту нужно несколько товаров вместе', group: 'complex', w: 7 },
     stale_hold: { label: 'зависла за ИИ, возвращена', group: 'fail', w: 5 },
     low_confidence: { label: 'уверенность ниже порога', group: 'unsure', w: 5 },
-    supplier_out: { label: 'нет у поставщика — счёт уже оплачен', group: 'supply', w: 0 },
-    unit_mismatch: { label: 'единицы запроса и товара не совпадают', group: 'unsure', w: 1 },
-    models_down: { label: 'все модели стоят', group: 'fail', w: 1 },
+    supplier_out: { label: 'нет у поставщика — счёт оплачен', group: 'supply', w: 0 },
+    unit_mismatch: { label: 'единицы запроса и товара не совпадают, пересчёта нет — позиция сметчику', group: 'unsure', w: 1 },
+    models_down: { label: 'все модели стоят — отдана сметчикам', group: 'fail', w: 1 },
     price_refused: { label: 'цена не подтверждена при записи', group: 'supplier', w: 1 },
-    to_estimator_unread_file: { label: 'файл клиента не прочитан', group: 'complex', w: 1 },
+    to_estimator_unread_file: { label: 'вопрос клиенту не отправлен: его файл не прочитан, ответ может быть в нём', group: 'complex', w: 1 },
   };
   const REASON_GROUPS = {
     card: { label: 'Нет карточки / синонима', color: 'violet', hint: 'Товар есть по смыслу, но ИИван не нашёл его в каталоге под этим названием' },
@@ -65,7 +67,8 @@
     supply: { label: 'Нет у поставщика', color: 'red', hint: 'Счёт оплачен, подобранного товара у поставщика нет — нужна замена' },
   };
 
-  const QUOTE_STATUS = { draft: 'Черновик', review: 'На проверке', sent: 'Отправлен', opened: 'Открыт клиентом', paid: 'Оплачен' };
+  const QUOTE_STATUS = { draft: 'Черновик', review: 'На проверку', sent: 'Отправлен', opened: 'Открыт', paid: 'Оплачен' };
+  const QUOTE_STATUS_COLOR = { draft: 'gray', review: 'amber', sent: 'blue', opened: 'blue', paid: 'green' };
 
   // ── Детерминированный генератор ──
   let seed = 20261202;
@@ -125,7 +128,7 @@
     const id = `${q.id}-l${n}`;
     if (by) {
       const p = CATALOG.find((x) => x.categoryId === cat && raw.startsWith(x.name.split(' ').slice(0, 2).join(' '))) || pick(CATALOG.filter((x) => x.categoryId === cat));
-      return { id, n, categoryId: cat, raw, qty, unit, matched: { name: p.name, sku: p.sku, price: p.price, by } };
+      return { id, n, categoryId: cat, raw, qty, unit, matched: { name: p.name, sku: p.sku, price: p.price, stock: p.stock, term: p.term, by } };
     }
     const line = { id, n, categoryId: cat, raw, qty, unit, matched: null, reason, laneHours: hours };
     if (reason === 'low_confidence' || reason === 'unit_mismatch' || (reason === 'to_estimator_synonym' && rnd() < 0.5)) {
@@ -195,10 +198,11 @@
   });
 
   // Оплаченные счета: всё подобрано, но у поставщика пропал товар (сигнал снабжения)
-  function paidQuote(id, number, client, mkId, specs, outIdx, outHours) {
+  const SEED_MARKS = {};
+  function paidQuote(id, number, client, mkId, specs, outIdx, outHours, markBy, how, note) {
     const q = { id, number, client, inn: inn(), vip: VIP_CLIENTS.has(client), mkId, status: 'paid', createdHoursAgo: outHours + int(48, 200), lines: [] };
     specs.forEach(([cat, raw, qty, unit], i) => q.lines.push(mkLine(q, i + 1, cat, raw, qty, unit, 'ai')));
-    outIdx.forEach((i) => Object.assign(q.lines[i], { supplierOut: true, reason: 'supplier_out', laneHours: outHours }));
+    outIdx.forEach((i) => { SEED_MARKS[q.lines[i].id] = { by: markBy, role: USERS.find((u) => u.id === markBy).role, how, note, hoursAgo: outHours }; });
     QUOTES.push(q);
     return q;
   }
@@ -208,16 +212,16 @@
     ['c4', 'Кран шар. фланц. Ду80 Ру16 ст.', 6, 'шт'],
     ['c11', 'Болт М16х70 ГОСТ 7798 кл.пр. 8.8', 64, 'шт'],
     ['c10', 'Манометр ДМ02-100 0-1,6МПа', 4, 'шт'],
-  ], [2], 20);
+  ], [2], 20, 'snab1', 'mail', 'Поставщик: модель снята с производства, остатков нет.');
   const p2 = paidQuote('q-paid2', 'С-2611-0412', 'ООО «НефтеМашСервис»', 'mk4', [
     ['c8', 'Насос К 80-50-200 с дв. 15кВт', 2, 'шт'],
     ['c7', 'Эл.двигатель АИР100L4 4кВт 1500об', 2, 'шт'],
     ['c9', 'Датчик давления 0-16 бар 4-20мА G1/2', 6, 'шт'],
-  ], [0], 30);
+  ], [0], 30, 'mk4', 'call', 'Поставщик по телефону: ближайшая партия через 10 недель.');
   paidQuote('q-paid3', 'С-2611-0431', 'ПАО «Котельный завод»', 'mk2', [
     ['c5', 'Клапан обратный 16ч10п Ду65', 10, 'шт'],
     ['c1', 'Отвод 90° 89х3,5 ст.20', 120, 'шт'],
-  ], [0], 7);
+  ], [0], 7, 'snab1', 'cabinet', 'В кабинете поставщика позиция недоступна к заказу.');
   // По одному из них МК уже обратился
   SEED_APPEALS[p2.lines[0].id] = { itemId: p2.lines[0].id, quoteId: p2.id, kind: 'supply', status: 'waiting', need: 'analog', comment: 'Счёт оплачен, клиент ждёт отгрузку. Поставщик снял модель с производства.', createdHoursAgo: 26, by: 'mk4', history: [{ hoursAgo: 26, text: 'МК обратился к РСГ: нет у поставщика' }] };
 
@@ -246,5 +250,5 @@
     attachments: ['Спецификация_котельная.xlsx', 'Схема_узла_п4.pdf'],
   });
 
-  window.DEMO = { ROLES, CATEGORIES, USERS, DEPTS, REASONS, REASON_GROUPS, QUOTE_STATUS, CATALOG, QUOTES, SEED_APPEALS };
+  window.DEMO = { ROLES, CATEGORIES, USERS, DEPTS, REASONS, REASON_GROUPS, QUOTE_STATUS, QUOTE_STATUS_COLOR, CATALOG, QUOTES, SEED_APPEALS, SEED_MARKS };
 })();
